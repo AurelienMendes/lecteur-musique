@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Essaie l'APK sur un émulateur, comme un utilisateur.
+
+Vérifie surtout ce que les tests Flutter ne voient pas : la musique continue dans
+une autre appli, écran éteint, appli balayée et en mode avion.
+Utilisation : essai_emulateur.py fichier.apk dossier_captures
+"""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+APK, CAPTURES = sys.argv[1], Path(sys.argv[2])
+PAQUET = "fr.aurelienmendes.sillon"
+MORCEAUX = [
+    # dossier, fichier, titre, artiste, album, piste, secondes, couleurs de pochette
+    ("Music/Marée haute", "01.mp3", "Départ à l'aube", "Les Embruns", "Marée haute", 1, 200, "0x1f6e8c", "0xcfeaf0"),
+    ("Music/Marée haute", "02.mp3", "Écume", "Les Embruns", "Marée haute", 2, 185, "0x1f6e8c", "0xcfeaf0"),
+    ("Music/Marée haute", "03.mp3", "Le phare", "Les Embruns", "Marée haute", 3, 240, "0x1f6e8c", "0xcfeaf0"),
+    ("Music/Minuit", "nuit.flac", "Rue déserte", "Clara Vence", "Minuit dix", 1, 210, "0x7a1f4b", "0xffa45c"),
+    ("Music/Minuit", "taxi.m4a", "Dernier taxi", "Clara Vence", "Minuit dix", 2, 170, "0x7a1f4b", "0xffa45c"),
+    ("Download", "prise_studio.mp3", None, None, None, None, 95, None, None),
+    ("Download", "zebre.ogg", "Zèbre", "Oscar Lune", "Savane", 1, 150, None, None),
+]
+
+
+def adb(*args, **kw):
+    r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=120, **kw)
+    return r.stdout + r.stderr
+
+
+def shell(cmd):
+    return adb("shell", cmd)
+
+
+def echec(message):
+    capture("echec")
+    print(f"::error::{message}")
+    print(shell("logcat -d -b crash | tail -60"))
+    print(shell("logcat -d -s flutter AndroidRuntime ExoPlayerImplInternal | tail -60"))
+    print(shell("dumpsys media_session | head -60"))
+    sys.exit(1)
+
+
+def capture(nom):
+    CAPTURES.mkdir(exist_ok=True)
+    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
+    (CAPTURES / f"{nom}.png").write_bytes(png)
+
+
+def ecran():
+    for _ in range(4):
+        shell("uiautomator dump /sdcard/ecran.xml")
+        brut = shell("cat /sdcard/ecran.xml")
+        try:
+            return list(ET.fromstring(brut[brut.index("<?xml"):]).iter("node"))
+        except (ValueError, ET.ParseError):
+            time.sleep(1)
+    return []
+
+
+def trouver(texte, attente=20):
+    fin = time.time() + attente
+    vus = []
+    while True:
+        vus = [n.get("text") or n.get("content-desc") or "" for n in (noeuds := ecran())]
+        # Les plus petits d'abord : le bouton plutôt que la page qui le contient.
+        ok = [n for n, v in zip(noeuds, vus) if texte in v]
+        if ok:
+            def aire(n):
+                a = list(map(int, re.findall(r"\d+", n.get("bounds"))))
+                return (a[2] - a[0]) * (a[3] - a[1])
+            a = list(map(int, re.findall(r"\d+", min(ok, key=aire).get("bounds"))))
+            return (a[0] + a[2]) // 2, (a[1] + a[3]) // 2
+        if time.time() > fin:
+            print("À l'écran :", [v for v in vus if v])
+            return None
+        time.sleep(1)
+
+
+def toucher(texte):
+    p = trouver(texte)
+    if not p:
+        echec(f"« {texte} » introuvable à l'écran")
+    shell(f"input tap {p[0]} {p[1]}")
+    time.sleep(2)
+
+
+def session():
+    s = shell("dumpsys media_session")
+    i = s.find(f"package={PAQUET}")
+    return s[i:i + 2500] if i >= 0 else ""
+
+
+def joue():
+    return "state=PLAYING" in session()
+
+
+def titre():
+    m = re.search(r"description=([^\n]*)", session())
+    return m[1] if m else ""
+
+
+def position():
+    m = re.search(r"PlaybackState \{state=\w+\(\d\), position=(\d+)", session())
+    return int(m[1]) if m else -1
+
+
+def verifier(ok, quoi):
+    if not ok:
+        echec(f"Raté : {quoi}")
+    print("OK :", quoi, flush=True)
+
+
+def fabriquer():
+    d = Path("musique")
+    for n, (dossier, fichier, nom, artiste, album, piste, duree, c1, c2) in enumerate(MORCEAUX):
+        f = d / dossier / fichier
+        f.parent.mkdir(parents=True, exist_ok=True)
+        cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={220 + 55 * n}:duration={duree}"]
+        if c1 and not fichier.endswith("m4a"):
+            img = d / f"{c1}.jpg"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                            f"gradients=s=600x600:c0={c1}:c1={c2}:x0=0:y0=0:x1=600:y1=600", "-frames:v", "1", str(img)],
+                           check=True)
+            cmd += ["-i", str(img), "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic"]
+        for k, v in (("title", nom), ("artist", artiste), ("album", album), ("track", piste)):
+            if v:
+                cmd += ["-metadata", f"{k}={v}"]
+        subprocess.run([*cmd, str(f)], check=True)
+        shell(f"mkdir -p '/sdcard/{dossier}'")
+        adb("push", str(f), f"/sdcard/{dossier}/{fichier}")
+    shell("content call --uri content://media --method scan_volume --arg external_primary")
+    time.sleep(3)
+
+
+fabriquer()
+adb("logcat", "-c")
+r = adb("install", APK)
+verifier("Success" in r, "installation")
+
+shell(f"am start -W -n {PAQUET}/.MainActivity")
+time.sleep(8)
+capture("01-accord")
+toucher("Autoriser l'accès")
+toucher("Allow")
+verifier(trouver("Départ à l'aube"), "les morceaux du téléphone s'affichent")
+time.sleep(2)
+capture("02-titres")
+for i, onglet in enumerate(("Albums", "Artistes", "Dossiers"), 3):
+    toucher(onglet)
+    capture(f"0{i}-{onglet.lower()}")
+toucher("Titres")
+
+toucher("Écume")
+time.sleep(4)
+verifier(joue() and "Écume" in titre(), "lecture au toucher")
+capture("06-mini-lecteur")
+
+shell("input keyevent HOME")
+time.sleep(6)
+verifier(joue(), "la musique continue sur l'écran d'accueil")
+shell("am start -a android.settings.SETTINGS")
+time.sleep(6)
+verifier(joue(), "la musique continue dans une autre appli")
+shell("cmd statusbar expand-notifications")
+time.sleep(2)
+capture("07-notification")
+shell("cmd statusbar collapse")
+shell("input keyevent SLEEP")
+time.sleep(20)
+verifier(joue(), "la musique continue écran éteint")
+shell("input keyevent WAKEUP")
+shell("wm dismiss-keyguard")
+
+shell("cmd connectivity airplane-mode enable")
+tache = re.search(rf"taskId=(\d+)[^\n]*{re.escape(PAQUET)}", shell("am stack list"))
+verifier(tache, "tâche de l'appli trouvée")
+shell(f"am stack remove {tache[1]}")
+time.sleep(10)
+reste = PAQUET in shell("am stack list")
+verifier(not reste and joue(), "la musique continue appli balayée, en mode avion")
+avant = titre()
+shell("cmd media_session dispatch next")
+time.sleep(5)
+verifier(joue() and titre() != avant, "« suivant » marche depuis un casque, appli fermée")
+
+shell(f"am start -W -n {PAQUET}/.MainActivity")
+time.sleep(6)
+verifier(joue(), "la musique continue quand on rouvre l'appli")
+mini = trouver("Morceau suivant")
+verifier(mini, "le mini-lecteur est affiché")
+shell(f"input tap 300 {mini[1]}")
+time.sleep(3)
+capture("08-lecture")
+toucher("Ajouter aux favoris")
+toucher("Lecture aléatoire désactivée")
+time.sleep(2)
+verifier(joue(), "le mode aléatoire ne coupe pas la musique")
+capture("09-lecture-aleatoire")
+toucher("File d'attente")
+capture("10-file")
+shell("input keyevent BACK")
+time.sleep(1)
+toucher("Pause")
+time.sleep(2)
+verifier(not joue(), "pause")
+garde = titre()
+
+# Mort complète de l'appli, puis reprise au même morceau.
+shell(f"am force-stop {PAQUET}")
+shell("mkdir -p /sdcard/Music/Ailleurs && mv '/sdcard/Music/Marée haute' /sdcard/Music/Ailleurs/")
+shell("content call --uri content://media --method scan_volume --arg external_primary")
+time.sleep(3)
+shell(f"am start -W -n {PAQUET}/.MainActivity")
+time.sleep(8)
+verifier(trouver("Morceau suivant"), "file retrouvée après un arrêt complet et un dossier déplacé")
+toucher("Playlists")
+capture("11-playlists")
+toucher("Favoris")
+verifier(trouver("Options de"), "le favori est gardé")
+capture("12-favoris")
+shell("input keyevent BACK")
+shell("cmd uimode night yes")
+toucher("Bibliothèque")
+toucher("Albums")
+time.sleep(2)
+capture("13-albums-sombre")
+mini = trouver("Morceau suivant")
+shell(f"input tap 300 {mini[1]}")
+time.sleep(3)
+capture("14-lecture-sombre")
+if PAQUET in shell("logcat -d -b crash"):
+    echec("Plantage pendant l'essai")
+print("Essai terminé, dernier morceau :", garde)
