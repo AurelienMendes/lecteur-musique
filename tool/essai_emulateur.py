@@ -35,9 +35,19 @@ def shell(cmd):
     return adb("shell", cmd)
 
 
+rates = []
+
+
 def echec(message):
-    capture("echec")
-    print(f"::error::{message}")
+    """Note le problème et continue : une seule exécution doit tout montrer."""
+    rates.append(message)
+    capture(f"echec-{len(rates)}")
+    print(f"::error::{message}", flush=True)
+
+
+def bilan():
+    if not rates:
+        return
     print(shell("logcat -d -b crash | tail -60"))
     print(shell("logcat -d -s flutter AndroidRuntime ExoPlayerImplInternal | tail -60"))
     print(shell("dumpsys media_session | head -60"))
@@ -85,7 +95,7 @@ def trouver(texte, attente=20):
 def toucher(texte):
     p = trouver(texte)
     if not p:
-        echec(f"« {texte} » introuvable à l'écran")
+        return echec(f"« {texte} » introuvable à l'écran")
     shell(f"input tap {p[0]} {p[1]}")
     time.sleep(2)
 
@@ -112,7 +122,7 @@ def position():
 
 def verifier(ok, quoi):
     if not ok:
-        echec(f"Raté : {quoi}")
+        return echec(f"Raté : {quoi}")
     print("OK :", quoi, flush=True)
 
 
@@ -133,16 +143,18 @@ def fabriquer():
                 cmd += ["-metadata", f"{k}={v}"]
         subprocess.run([*cmd, str(f)], check=True)
         shell(f"mkdir -p '/sdcard/{dossier}'")
-        adb("push", str(f), f"/sdcard/{dossier}/{fichier}")
+        print(adb("push", str(f), f"/sdcard/{dossier}/{fichier}").strip().splitlines()[-1])
     shell("content call --uri content://media --method scan_volume --arg external_primary")
     time.sleep(3)
+    print(shell("content query --uri content://media/external/audio/media "
+                "--projection _display_name:title:duration:is_music:_size"))
 
 
 # L'émulateur de la CI est lent juste après son démarrage : on cache les « ne répond
 # pas » du système et on le laisse se poser. Nos plantages se lisent dans logcat.
 shell("settings put global hide_error_dialogs 1")
-fabriquer()
 time.sleep(45)
+fabriquer()
 for bouton in ("Wait",):
     if (p := trouver(bouton, 1)):
         shell(f"input tap {p[0]} {p[1]}")
@@ -189,7 +201,8 @@ shell("wm dismiss-keyguard")
 shell("cmd connectivity airplane-mode enable")
 tache = re.search(rf"taskId=(\d+)[^\n]*{re.escape(PAQUET)}", shell("am stack list"))
 verifier(tache, "tâche de l'appli trouvée")
-shell(f"am stack remove {tache[1]}")
+if tache:
+    shell(f"am stack remove {tache[1]}")
 time.sleep(10)
 reste = PAQUET in shell("am stack list")
 verifier(not reste and joue(), "la musique continue appli balayée, en mode avion")
@@ -203,7 +216,8 @@ time.sleep(6)
 verifier(joue(), "la musique continue quand on rouvre l'appli")
 mini = trouver("Morceau suivant")
 verifier(mini, "le mini-lecteur est affiché")
-shell(f"input tap 300 {mini[1]}")
+if mini:
+    shell(f"input tap 300 {mini[1]}")
 time.sleep(3)
 capture("08-lecture")
 toucher("Ajouter aux favoris")
@@ -240,9 +254,11 @@ toucher("Albums")
 time.sleep(2)
 capture("13-albums-sombre")
 mini = trouver("Morceau suivant")
-shell(f"input tap 300 {mini[1]}")
+if mini:
+    shell(f"input tap 300 {mini[1]}")
 time.sleep(3)
 capture("14-lecture-sombre")
 if PAQUET in shell("logcat -d -b crash"):
     echec("Plantage pendant l'essai")
+bilan()
 print("Essai terminé, dernier morceau :", garde)
