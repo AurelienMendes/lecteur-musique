@@ -68,7 +68,8 @@ def trouver(texte, attente=20):
         noeuds = ecran()
         vus = [n.get("text") or n.get("content-desc") or "" for n in noeuds]
         # Les plus petits d'abord : le bouton plutôt que la page qui le contient.
-        ok = [n for n, v in zip(noeuds, vus) if texte in v]
+        # Le texte exact d'abord : « Allow » plutôt que « Allow Sillon to access… ».
+        ok = [n for n, v in zip(noeuds, vus) if v == texte] or [n for n, v in zip(noeuds, vus) if texte in v]
         if ok:
             def aire(n):
                 a = list(map(int, re.findall(r"\d+", n.get("bounds"))))
