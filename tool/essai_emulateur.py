@@ -65,7 +65,8 @@ def trouver(texte, attente=20):
     fin = time.time() + attente
     vus = []
     while True:
-        vus = [n.get("text") or n.get("content-desc") or "" for n in (noeuds := ecran())]
+        noeuds = ecran()
+        vus = [n.get("text") or n.get("content-desc") or "" for n in noeuds]
         # Les plus petits d'abord : le bouton plutôt que la page qui le contient.
         ok = [n for n, v in zip(noeuds, vus) if texte in v]
         if ok:
