@@ -137,7 +137,14 @@ def fabriquer():
     time.sleep(3)
 
 
+# L'émulateur de la CI est lent juste après son démarrage : on cache les « ne répond
+# pas » du système et on le laisse se poser. Nos plantages se lisent dans logcat.
+shell("settings put global hide_error_dialogs 1")
 fabriquer()
+time.sleep(45)
+for bouton in ("Wait",):
+    if (p := trouver(bouton, 1)):
+        shell(f"input tap {p[0]} {p[1]}")
 adb("logcat", "-c")
 r = adb("install", APK)
 verifier("Success" in r, "installation")
