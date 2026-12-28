@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:flutter/services.dart';
 
 import '../modeles.dart';
@@ -8,7 +6,8 @@ import '../modeles.dart';
 class Mediatheque {
   static const _canal = MethodChannel('sillon/mediatheque');
 
-  final _pochettes = LinkedHashMap<(int, int), Future<Uint8List?>>();
+  // Du plus ancien au plus récemment utilisé.
+  final _pochettes = <(int, int), Future<Uint8List?>>{};
 
   Future<bool> autorise() async => await _canal.invokeMethod<bool>('autorise') ?? false;
 

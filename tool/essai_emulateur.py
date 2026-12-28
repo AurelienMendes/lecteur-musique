@@ -140,6 +140,8 @@ fabriquer()
 adb("logcat", "-c")
 r = adb("install", APK)
 verifier("Success" in r, "installation")
+droits = shell(f"dumpsys package {PAQUET} | grep android.permission")
+verifier("android.permission.INTERNET" not in droits, "aucun accès à Internet demandé")
 
 shell(f"am start -W -n {PAQUET}/.MainActivity")
 time.sleep(8)

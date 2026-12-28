@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../lecture/ordre.dart';
 import '../modeles.dart';
 import 'actions.dart';
 import 'liste_morceaux.dart';
@@ -185,8 +184,7 @@ class _PagePlaylistState extends State<PagePlaylist> {
               : _range
                   ? ReorderableListView.builder(
                       itemCount: liste.length,
-                      onReorder: (depart, avant) {
-                        final a = arrivee(depart, avant);
+                      onReorderItem: (depart, a) {
                         if (a == depart) return;
                         final m = liste.removeAt(depart);
                         s.carnet.deplacerDansPlaylist(pl, m.cle, a < liste.length ? liste[a].cle : null);

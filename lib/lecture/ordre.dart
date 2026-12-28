@@ -11,9 +11,6 @@ class Place<T> {
 List<T> melanger<T>(List<T> file, T courant, [Random? hasard]) =>
     [courant, ...[...file]..remove(courant)..shuffle(hasard)];
 
-/// Position d'arrivée après un glisser-déposer donné en « avant l'élément n ».
-int arrivee(int depart, int avant) => avant > depart ? avant - 1 : avant;
-
 /// Durée au bout de laquelle un morceau compte comme écouté : la moitié, ou 30 s.
 Duration seuilEcoute(Duration duree) {
   final moitie = duree ~/ 2;

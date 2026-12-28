@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../lecture/lecteur.dart';
-import '../lecture/ordre.dart';
 import '../modeles.dart';
 import 'services.dart';
 
@@ -68,7 +67,7 @@ class _FileState extends State<_File> {
               buildDefaultDragHandles: false,
               itemExtent: _hauteurLigne,
               itemCount: file.length,
-              onReorder: (depart, avant) => lecteur.deplacer(depart, arrivee(depart, avant)),
+              onReorderItem: lecteur.deplacer,
               itemBuilder: (context, i) {
                 final e = file[i];
                 final joue = e == lecteur.courant.value;

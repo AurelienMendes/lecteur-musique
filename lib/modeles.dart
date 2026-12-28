@@ -59,7 +59,7 @@ class Morceau {
 
   Uri get uri => Uri.parse('content://media/external/audio/media/$id');
 
-  /// Android met « <unknown> » quand le fichier n'est pas renseigné.
+  /// Android met « `<unknown>` » quand le fichier n'est pas renseigné.
   static String? _propre(Object? v) {
     final s = (v as String?)?.trim();
     return s == null || s.isEmpty || s == '<unknown>' ? null : s;
