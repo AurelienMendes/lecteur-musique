@@ -44,7 +44,10 @@ class PageSon extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(height: 220, child: _Bandes(r)),
+          SizedBox(
+            height: 220,
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _Bandes(r)),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: SegmentedButton<int>(

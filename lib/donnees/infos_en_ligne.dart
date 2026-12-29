@@ -130,6 +130,7 @@ class InfosEnLigne extends ChangeNotifier {
   final Web _web;
 
   bool _enCours = false;
+  Timer? _relance;
   DateTime _derniereRequete = DateTime(0);
   DateTime _reessayer = DateTime(0);
   final _complets = <String>{};
@@ -155,9 +156,11 @@ class InfosEnLigne extends ChangeNotifier {
       }
       horsLigne = false;
     } on HorsLigne {
-      // Repris au prochain retour dans l'appli, pas avant une minute.
+      // Repris dans 5 minutes, ou au retour dans l'appli.
       horsLigne = true;
       _reessayer = DateTime.now().add(const Duration(minutes: 1));
+      _relance?.cancel();
+      _relance = Timer(const Duration(minutes: 5), lancer);
     } finally {
       _enCours = false;
       restants = 0;
@@ -242,6 +245,7 @@ class InfosEnLigne extends ChangeNotifier {
 
   @override
   void dispose() {
+    _relance?.cancel();
     _bibliotheque.removeListener(lancer);
     _reglages.removeListener(lancer);
     super.dispose();

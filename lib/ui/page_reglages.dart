@@ -97,7 +97,7 @@ class PageReglages extends StatelessWidget {
             title: const Text('Compléter les infos en ligne'),
             subtitle: Text(
               infos.horsLigne
-                  ? 'Pas de réponse : nouvel essai au prochain retour dans l’appli'
+                  ? 'Pas de réponse : nouvel essai dans quelques minutes'
                   : 'Envoie titre, artiste et durée à MusicBrainz et LRCLIB',
             ),
             value: reglages.enLigne ?? false,
