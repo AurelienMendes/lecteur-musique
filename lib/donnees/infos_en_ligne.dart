@@ -142,6 +142,12 @@ class InfosEnLigne extends ChangeNotifier {
 
   List<String> get _aIllustrer => (_carnet.lireEtat(_sansPochette) as List? ?? const []).cast<String>();
 
+  /// Un morceau rempli à la main, sans image : sa pochette suivra dès que possible.
+  Future<void> illustrerPlusTard(String cle) async {
+    await _carnet.ecrireEtat(_sansPochette, {..._aIllustrer, cle}.toList());
+    await lancer();
+  }
+
   /// Pochettes restées à trouver, parce qu'un service ne répondait pas. Un morceau n'est
   /// rayé de la liste qu'après une vraie réponse.
   Future<void> _chercherPochettes() async {

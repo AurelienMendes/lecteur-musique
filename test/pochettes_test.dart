@@ -183,6 +183,24 @@ void main() {
     expect(m.pochette, isNotNull);
   });
 
+  test('un choix fait à la main sans image reçoit sa pochette plus tard', () async {
+    web.musicBrainzOccupe = true;
+    await chercher();
+    await carnet.noterInfos(
+      toxic.cle,
+      const InfosMorceau(origine: OrigineInfos.manuel, titre: 'Toxic', artiste: 'Britney Spears', album: 'Mon album'),
+    );
+    await infos.illustrerPlusTard(toxic.cle);
+    expect(bibliotheque.morceaux.single.pochette, isNull);
+
+    web.musicBrainzOccupe = false;
+    infos.oublierPannes();
+    await infos.lancer();
+    final m = bibliotheque.morceaux.single;
+    expect((m.titre, m.album), ('Toxic', 'Mon album'));
+    expect(m.pochette, isNotNull);
+  });
+
   test("l'album affiché passe d'abord, puis les albums d'origine", () {
     infos = InfosEnLigne(bibliotheque, carnet, Reglages(carnet), web);
     const c = Candidat(

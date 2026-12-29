@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../donnees/identification.dart';
@@ -92,7 +94,7 @@ class _PageInfosState extends State<PageInfos> {
       image = trouvee?.chemin;
       if (image == null) message = 'Aucune pochette trouvée. Vous pouvez choisir une image.';
     } on HorsLigne {
-      message = 'Le serveur des pochettes est occupé. Réessayez dans quelques minutes.';
+      message = 'Le serveur des pochettes est occupé. Enregistrez : elle arrivera plus tard, toute seule.';
     }
     if (!mounted) return;
     setState(() {
@@ -127,6 +129,7 @@ class _PageInfosState extends State<PageInfos> {
         pochette: _image,
       ),
     );
+    if (_image == null) unawaited(s.infos.illustrerPlusTard(widget.morceau.cle));
     if (!mounted) return;
     informer(context, 'Infos enregistrées');
     Navigator.pop(context);
