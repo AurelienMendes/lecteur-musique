@@ -205,11 +205,8 @@ class InfosEnLigne extends ChangeNotifier {
     }
 
     try {
-      for (final h in pistes.take(2)) {
-        final json = await _web.json(Uri.https('lrclib.net', '/api/search', {
-          'q': simplifier('${h.artiste ?? ''} ${h.titre}'),
-        }));
-        candidats.addAll(lireLrclib(json));
+      for (final question in questionsLrclib(pistes)) {
+        candidats.addAll(lireLrclib(await _web.json(question)));
         if (trouve()) break;
       }
     } on HorsLigne {

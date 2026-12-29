@@ -98,6 +98,21 @@ void main() {
     expect(notes.map((n) => n.candidat.sortie), ['album', 'live']);
   });
 
+  test("entre réponses sûres, l'album le plus cité l'emporte", () {
+    final notes = classer([
+      c('Matin clair', 'Zoé Lune', album: 'Tubes 2013'),
+      c('Matin clair', 'Zoé Lune', album: 'Saisons'),
+      c('Matin clair', 'Zoé Lune', album: 'Saisons'),
+    ], 'Zoé Lune - Matin clair', null, duree);
+    expect(notes.first.candidat.album, 'Saisons');
+  });
+
+  test('LRCLIB est interrogé par champs avant la recherche libre', () {
+    final q = questionsLrclib(hypotheses('Zoé Lune - Matin clair (Official Audio)', null));
+    expect(q.first.queryParameters, {'track_name': 'matin clair', 'artist_name': 'zoe lune'});
+    expect(q.last.queryParameters, {'q': 'zoe lune matin clair'});
+  });
+
   test('fiches LRCLIB nettoyées', () {
     final l = lireLrclib([
       {
@@ -107,8 +122,10 @@ void main() {
         'duration': 235.0,
       },
       {'trackName': 'Matin clair', 'artistName': 'Zoé Lune', 'albumName': 'Matin clair - Single', 'duration': 204},
+      {'trackName': 'Matin clair', 'artistName': 'Zoé Lune', 'albumName': 'Saisons (10th Anniversary Edition)'},
     ]);
     expect((l[0].titre, l[0].artiste, l[0].album), ('Matin clair', 'Zoé Lune', null));
     expect(l[1].album, 'Matin clair');
+    expect(l[2].album, 'Saisons');
   });
 }

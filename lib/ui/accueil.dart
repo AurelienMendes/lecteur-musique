@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../donnees/bibliotheque.dart';
@@ -44,7 +45,21 @@ class _AccueilState extends State<Accueil> with WidgetsBindingObserver {
   /// Au retour dans l'application : de nouveaux fichiers ont pu arriver.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _demarrer();
+    if (state != AppLifecycleState.resumed) return;
+    _demarrer();
+    _renvoyerStyleSysteme();
+  }
+
+  /// Quand Android recrée l'écran, il oublie la couleur de l'heure et de la batterie, et
+  /// Flutter ne la renvoie que si elle change. On envoie une variante invisible : la page
+  /// affichée remet la bonne à l'image suivante.
+  void _renvoyerStyleSysteme() {
+    final sombre = Theme.of(context).brightness == Brightness.dark;
+    SystemChrome.setSystemUIOverlayStyle(
+      (sombre ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(systemNavigationBarDividerColor: const Color(0x01000000)),
+    );
+    WidgetsBinding.instance.scheduleForcedFrame();
   }
 
   @override

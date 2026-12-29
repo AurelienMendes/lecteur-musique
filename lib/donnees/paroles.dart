@@ -46,10 +46,8 @@ int ligneEnCours(List<LigneParoles> lignes, Duration position) =>
 Future<String> chercherParoles(Web web, Morceau m) async {
   final artiste = m.artiste == Morceau.artisteInconnu ? null : m.artiste;
   var simples = '';
-  for (final h in hypotheses(m.titre, artiste).take(3)) {
-    final json = await web.json(Uri.https('lrclib.net', '/api/search', {
-      'q': simplifier('${h.artiste ?? ''} ${h.titre}'),
-    }));
+  for (final question in questionsLrclib(hypotheses(m.titre, artiste))) {
+    final json = await web.json(question);
     if (json is! List) continue;
     for (final r in json.whereType<Map<String, dynamic>>()) {
       final c = lireLrclib([r]).firstOrNull;

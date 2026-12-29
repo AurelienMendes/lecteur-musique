@@ -264,9 +264,15 @@ List<Note> classer(List<Candidat> candidats, String titreBrut, String? artisteBr
   final notes = [
     for (final c in candidats) noter(c, titreBrut, artisteBrut, duree),
   ].where((n) => n.valeur >= .35).toList();
-  // À note égale, celui qui a une pochette et un album.
+  // À note égale : une pochette, un album, et l'album le plus souvent cité.
+  final citations = <String, int>{};
+  for (final n in notes.where((n) => n.sur && n.candidat.album != null)) {
+    final a = simplifier(n.candidat.album!);
+    citations[a] = (citations[a] ?? 0) + 1;
+  }
   double rang(Note n) =>
-      n.valeur + (n.sur ? 1 : 0) + (n.candidat.sortie == null ? 0 : .02) + (n.candidat.album == null ? 0 : .01);
+      n.valeur + (n.sur ? 1 : 0) + (n.candidat.sortie == null ? 0 : .02) + (n.candidat.album == null ? 0 : .01) +
+      min(citations[simplifier(n.candidat.album ?? '')] ?? 0, 9) * .001;
   notes.sort((a, b) => rang(b).compareTo(rang(a)));
   final vus = <String>{};
   return notes
@@ -315,6 +321,16 @@ Candidat _candidat(Map<String, dynamic> r) {
   );
 }
 
+/// Les questions à poser à LRCLIB : par champs d'abord, car sa recherche libre fait
+/// passer les remix avant l'original.
+List<Uri> questionsLrclib(List<Hypothese> pistes) => [
+      for (final h in pistes.take(3))
+        if (h.artiste case final a?)
+          Uri.https('lrclib.net', '/api/search', {'track_name': simplifier(h.titre), 'artist_name': simplifier(a)}),
+      for (final h in pistes.take(1))
+        Uri.https('lrclib.net', '/api/search', {'q': simplifier('${h.artiste ?? ''} ${h.titre}')}),
+    ];
+
 /// Lit la réponse de LRCLIB. Ses fiches viennent du public : on les nettoie aussi.
 List<Candidat> lireLrclib(Object? json) {
   if (json is! List) return const [];
@@ -327,6 +343,9 @@ List<Candidat> lireLrclib(Object? json) {
     if (artiste.isEmpty || brut.isEmpty) continue;
     final titre = hypotheses(brut, artiste).firstOrNull?.titre ?? brut;
     var album = (r['albumName'] as String?)?.replaceFirst(RegExp(r'\s*-\s*(single|ep)$', caseSensitive: false), '').trim();
+    // « Saisons (10th Anniversary Edition) » : c'est « Saisons ».
+    final sansEdition = album?.replaceAll(_parentheses, '').trim() ?? '';
+    if (sansEdition.isNotEmpty) album = sansEdition;
     // « Zoé - Matin clair (Official Video) » n'est pas un album.
     if (album == null ||
         simplifier(album).isEmpty ||
