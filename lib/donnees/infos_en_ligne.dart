@@ -32,6 +32,13 @@ class InfosEnLigne extends ChangeNotifier {
   DateTime _reessayer = DateTime(0);
   final _complets = <String>{};
 
+  /// Pas reconnus alors que MusicBrainz ne répondait pas : mis de côté pour ne pas
+  /// bloquer les autres, et repris au passage suivant.
+  final _reportes = <String>{};
+
+  /// Après une panne de MusicBrainz, on s'en passe quelques minutes.
+  DateTime _musicBrainzEnPanne = DateTime(0);
+
   /// Morceaux encore à chercher ; 0 quand rien ne tourne.
   int restants = 0;
   bool horsLigne = false;
@@ -45,13 +52,14 @@ class InfosEnLigne extends ChangeNotifier {
       await _oublierAnciensEchecs();
       while (_reglages.enLigne ?? false) {
         final aFaire = _bibliotheque.bruts
-            .where((m) => !_carnet.infos.containsKey(m.cle) && !_complets.contains(m.cle))
+            .where((m) => !_carnet.infos.containsKey(m.cle) && !_complets.contains(m.cle) && !_reportes.contains(m.cle))
             .toList();
         if (aFaire.isEmpty) break;
         restants = aFaire.length;
         notifyListeners();
         await _completer(aFaire.first);
       }
+      if (_reportes.isNotEmpty) throw const HorsLigne();
       await _chercherPochettes();
       horsLigne = false;
     } on HorsLigne {
@@ -61,6 +69,7 @@ class InfosEnLigne extends ChangeNotifier {
       _relance?.cancel();
       _relance = Timer(const Duration(minutes: 5), lancer);
     } finally {
+      _reportes.clear();
       _enCours = false;
       restants = 0;
       notifyListeners();
@@ -82,7 +91,10 @@ class InfosEnLigne extends ChangeNotifier {
     final meilleur = notes.firstOrNull;
     if (meilleur == null || !meilleur.sur) {
       // MusicBrainz n'a pas répondu : on ne conclut rien, on réessaiera.
-      if (!complet) throw const HorsLigne();
+      if (!complet) {
+        _reportes.add(m.cle);
+        return;
+      }
       await _carnet.noterInfos(
         m.cle,
         InfosMorceau(origine: meilleur == null ? OrigineInfos.rien : OrigineInfos.aVerifier),
@@ -219,6 +231,7 @@ class InfosEnLigne extends ChangeNotifier {
   }
 
   Future<List<Candidat>> _musicBrainz(Hypothese h) async {
+    if (DateTime.now().isBefore(_musicBrainzEnPanne)) throw const HorsLigne();
     // Une requête par seconde au plus.
     final attente = _derniereRequete.add(const Duration(milliseconds: 1100)).difference(DateTime.now());
     if (attente > Duration.zero) await Future<void>.delayed(attente);
@@ -226,14 +239,20 @@ class InfosEnLigne extends ChangeNotifier {
     // Tous les mots, dans n'importe quel ordre ; [simplifier] retire les signes que la
     // recherche interpréterait.
     String champ(String nom, String v) => '$nom:(${simplifier(v).split(' ').map((m) => '"$m"').join(' AND ')})';
-    final json = await _web.json(Uri.https('musicbrainz.org', '/ws/2/recording', {
+    final Object? json;
+    try {
+      json = await _web.json(Uri.https('musicbrainz.org', '/ws/2/recording', {
       'query': [
         champ('recording', h.titre),
         if (h.artiste case final a?) champ('artist', a),
       ].join(' AND '),
       'fmt': 'json',
       'limit': '40',
-    }));
+      }));
+    } on HorsLigne {
+      _musicBrainzEnPanne = DateTime.now().add(const Duration(minutes: 4));
+      rethrow;
+    }
     return lireMusicBrainz(json);
   }
 

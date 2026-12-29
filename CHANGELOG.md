@@ -9,6 +9,8 @@ Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première ve
 - Recherche en ligne bien plus tolérante : artiste et titre mélangés, « (Official Video) », invités,
   numéros de piste, fautes de frappe. Les morceaux non trouvés avant sont cherchés à nouveau.
 - Une seconde source prend le relais quand MusicBrainz ne trouve pas ou ne répond pas.
+- Un morceau introuvable ne bloque plus la recherche des suivants.
+- Heure et batterie de nouveau lisibles quand on rouvre l'appli.
 - Paroles trouvées plus souvent, pour les mêmes raisons.
 
 ## 0.2.0
