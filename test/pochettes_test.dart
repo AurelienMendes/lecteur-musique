@@ -105,10 +105,14 @@ void main() {
     carnet = Carnet(null);
     bibliotheque = Bibliotheque(_SansImage(), carnet)..charger([toxic]);
     web = _FauxWeb();
-    // En ligne sans prévenir : chaque test lance la recherche lui-même.
+  });
+
+  /// À appeler une fois les données prêtes : ensuite, tout changement lance la recherche.
+  Future<void> chercher() {
     final reglages = Reglages(carnet)..enLigne = true;
     infos = InfosEnLigne(bibliotheque, carnet, reglages, web, dossierImages: () async => dossier.path);
-  });
+    return infos.lancer();
+  }
 
   tearDown(() async {
     infos.dispose();
@@ -125,13 +129,13 @@ void main() {
   }
 
   test('une version longue reçoit la pochette de son album', () async {
-    await infos.lancer();
+    await chercher();
     verifier();
   });
 
   test('MusicBrainz occupé : la pochette arrive dès qu’il répond', () async {
     web.musicBrainzOccupe = true;
-    await infos.lancer();
+    await chercher();
     final attente = bibliotheque.morceaux.single;
     expect((attente.artiste, attente.album), ('Britney Spears', 'Greatest Hits: My Prerogative'));
     expect(attente.pochette, isNull);
@@ -159,7 +163,7 @@ void main() {
         album: 'Greatest Hits: My Prerogative',
       ),
     );
-    await infos.lancer();
+    await chercher();
     verifier();
   });
 
@@ -173,13 +177,14 @@ void main() {
         album: 'Mon album',
       ),
     );
-    await infos.lancer();
+    await chercher();
     final m = bibliotheque.morceaux.single;
     expect((m.titre, m.album), ('Toxic', 'Mon album'));
     expect(m.pochette, isNotNull);
   });
 
   test("l'album affiché passe d'abord, puis les albums d'origine", () {
+    infos = InfosEnLigne(bibliotheque, carnet, Reglages(carnet), web);
     const c = Candidat(
       titre: 't',
       artiste: 'a',
