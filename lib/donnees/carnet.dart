@@ -6,6 +6,33 @@ import 'package:sqflite/sqflite.dart';
 
 import '../modeles.dart';
 
+/// Une ligne de l'historique.
+class Ecoute {
+  const Ecoute({
+    required this.cle,
+    required this.date,
+    required this.titre,
+    required this.artiste,
+    required this.album,
+    required this.duree,
+  });
+
+  Ecoute.depuisLigne(Map<String, Object?> l)
+      : cle = l['cle']! as String,
+        date = DateTime.fromMillisecondsSinceEpoch(l['date']! as int),
+        titre = l['titre']! as String,
+        artiste = l['artiste']! as String,
+        album = l['album']! as String,
+        duree = Duration(milliseconds: l['duree']! as int);
+
+  final String cle;
+  final DateTime date;
+  final String titre;
+  final String artiste;
+  final String album;
+  final Duration duree;
+}
+
 /// Tout ce que l'utilisateur ajoute à sa musique : favoris, playlists, écoutes,
 /// dossiers masqués. Gardé dans une base SQLite sur le téléphone, et en mémoire
 /// pour l'affichage.
@@ -22,10 +49,18 @@ class Carnet extends ChangeNotifier {
   final Map<String, int> _derniereEcoute = {};
   final Map<String, String> _etat = {};
 
+  final Map<String, InfosMorceau> infos = {};
+
+  /// Augmente à chaque changement de [infos] : évite de tout reclasser pour rien.
+  int versionInfos = 0;
+
   static Future<Carnet> ouvrir() async {
     final base = await openDatabase(
       p.join(await getDatabasesPath(), 'sillon.db'),
-      version: 1,
+      version: 2,
+      onUpgrade: (db, avant, _) async {
+        if (avant < 2) await _creerV2(db);
+      },
       onCreate: (db, _) async {
         final lot = db.batch()
           ..execute('CREATE TABLE favoris (cle TEXT PRIMARY KEY, date INTEGER NOT NULL)')
@@ -40,11 +75,18 @@ class Carnet extends ChangeNotifier {
           ..execute('CREATE TABLE dossiers_masques (chemin TEXT PRIMARY KEY)')
           ..execute('CREATE TABLE etat (nom TEXT PRIMARY KEY, valeur TEXT NOT NULL)');
         await lot.commit(noResult: true);
+        await _creerV2(db);
       },
     );
     final carnet = Carnet(base);
     await carnet._lire(base);
     return carnet;
+  }
+
+  static Future<void> _creerV2(Database db) async {
+    await db.execute('CREATE TABLE infos (cle TEXT PRIMARY KEY, origine TEXT NOT NULL, titre TEXT, '
+        'artiste TEXT, album TEXT, annee INTEGER, piste INTEGER, pochette TEXT)');
+    await db.execute('CREATE TABLE paroles (cle TEXT PRIMARY KEY, texte TEXT NOT NULL)');
   }
 
   Future<void> _lire(Database db) async {
@@ -61,6 +103,9 @@ class Carnet extends ChangeNotifier {
       _derniereEcoute[l['cle']! as String] = l['d']! as int;
     }
     dossiersMasques.addAll((await db.query('dossiers_masques')).map((l) => l['chemin']! as String));
+    for (final l in await db.query('infos')) {
+      infos[l['cle']! as String] = InfosMorceau.depuisLigne(l);
+    }
     for (final l in await db.query('etat')) {
       _etat[l['nom']! as String] = l['valeur']! as String;
     }
@@ -167,6 +212,106 @@ class Carnet extends ChangeNotifier {
       'album': m.album,
       'duree': m.duree.inMilliseconds,
     });
+  }
+
+  /// Écoutes entre deux dates, pour le bilan.
+  Future<List<Ecoute>> ecoutes(DateTime debut, DateTime fin) async {
+    final lignes = await _base?.query(
+      'ecoutes',
+      where: 'date >= ? AND date < ?',
+      whereArgs: [debut.millisecondsSinceEpoch, fin.millisecondsSinceEpoch],
+      orderBy: 'date',
+    );
+    return [for (final l in lignes ?? const <Map<String, Object?>>[]) Ecoute.depuisLigne(l)];
+  }
+
+  int nbEcoutes(Morceau m) => _nbEcoutes[m.cle] ?? 0;
+
+  DateTime? derniereEcoute(Morceau m) {
+    final d = _derniereEcoute[m.cle];
+    return d == null ? null : DateTime.fromMillisecondsSinceEpoch(d);
+  }
+
+  // Infos ajoutées et paroles
+
+  Future<void> noterInfos(String cle, InfosMorceau? i) async {
+    if (i == null) {
+      infos.remove(cle);
+    } else {
+      infos[cle] = i;
+    }
+    versionInfos++;
+    notifyListeners();
+    if (i == null) {
+      await _base?.delete('infos', where: 'cle = ?', whereArgs: [cle]);
+    } else {
+      await _base?.insert('infos', {'cle': cle, ...i.enLigne()}, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  /// null : jamais cherchées ; vide : cherchées, introuvables.
+  Future<String?> lireParoles(String cle) async {
+    final l = await _base?.query('paroles', where: 'cle = ?', whereArgs: [cle]);
+    return l == null || l.isEmpty ? null : l.first['texte']! as String;
+  }
+
+  Future<void> noterParoles(String cle, String? texte) async {
+    if (texte == null) {
+      await _base?.delete('paroles', where: 'cle = ?', whereArgs: [cle]);
+    } else {
+      await _base?.insert('paroles', {'cle': cle, 'texte': texte}, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  // Sauvegarde
+
+  static const _tables = [
+    'favoris',
+    'playlists',
+    'playlist_morceaux',
+    'ecoutes',
+    'dossiers_masques',
+    'infos',
+    'paroles',
+    'etat',
+  ];
+
+  /// Tout le carnet en JSON. Les images ne sont pas comprises.
+  Future<String> exporter() async => jsonEncode({
+        'sillon': 1,
+        for (final t in _tables) t: await _base!.query(t),
+      });
+
+  /// Remplace tout le carnet par la sauvegarde. Rien n'est modifié si elle est illisible.
+  Future<void> importer(String texte) async {
+    final Map<String, dynamic> s;
+    try {
+      s = jsonDecode(texte) as Map<String, dynamic>;
+    } on Object {
+      throw const FormatException('fichier illisible');
+    }
+    if (s['sillon'] != 1) throw const FormatException('pas une sauvegarde de Sillon');
+    await _base!.transaction((t) async {
+      for (final table in _tables) {
+        await t.delete(table);
+        for (final l in s[table] as List) {
+          final ligne = Map<String, Object?>.from(l as Map);
+          // Les images restent sur l'ancien téléphone.
+          if (table == 'infos') ligne['pochette'] = null;
+          await t.insert(table, ligne);
+        }
+      }
+    });
+    favoris.clear();
+    playlists.clear();
+    dossiersMasques.clear();
+    _nbEcoutes.clear();
+    _derniereEcoute.clear();
+    infos.clear();
+    _etat.clear();
+    await _lire(_base);
+    versionInfos++;
+    notifyListeners();
   }
 
   // Dossiers masqués

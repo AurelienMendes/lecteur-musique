@@ -6,11 +6,15 @@ import '../modeles.dart';
 import 'actions.dart';
 import 'disque.dart';
 import 'feuille_file.dart';
+import 'page_son.dart';
 import 'services.dart';
+import 'theme.dart';
+import 'vue_paroles.dart';
 
 void ouvrirLecture(BuildContext context) => Navigator.of(context).push(
       PageRouteBuilder<void>(
-        pageBuilder: (_, _, _) => const PageLecture(),
+        pageBuilder: (context, _, _) =>
+            Fond(image: Services.de(context).reglages.image, child: const PageLecture()),
         transitionsBuilder: (_, animation, _, enfant) => SlideTransition(
           position: Tween(begin: const Offset(0, 1), end: Offset.zero)
               .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
@@ -19,16 +23,23 @@ void ouvrirLecture(BuildContext context) => Navigator.of(context).push(
       ),
     );
 
-class PageLecture extends StatelessWidget {
+class PageLecture extends StatefulWidget {
   const PageLecture({super.key});
 
   @override
+  State<PageLecture> createState() => _PageLectureState();
+}
+
+class _PageLectureState extends State<PageLecture> {
+  bool _paroles = false;
+
+  @override
   Widget build(BuildContext context) {
-    final Services(:lecteur, :carnet) = Services.de(context);
-    return ValueListenableBuilder(
-      valueListenable: lecteur.courant,
-      builder: (context, courant, _) {
-        final m = courant?.contenu;
+    final Services(:lecteur, :carnet, :bibliotheque) = Services.de(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([lecteur.courant, bibliotheque]),
+      builder: (context, _) {
+        final m = lecteur.courant.value?.contenu;
         return Scaffold(
           appBar: AppBar(
             leading: IconButton(
@@ -37,6 +48,17 @@ class PageLecture extends StatelessWidget {
               icon: const Icon(Icons.keyboard_arrow_down, size: 32),
             ),
             actions: [
+              IconButton(
+                tooltip: _paroles ? 'Voir la pochette' : 'Voir les paroles',
+                isSelected: _paroles,
+                onPressed: () => setState(() => _paroles = !_paroles),
+                icon: Icon(_paroles ? Icons.album : Icons.lyrics_outlined),
+              ),
+              IconButton(
+                tooltip: 'Son',
+                onPressed: () => ouvrir(context, const PageSon()),
+                icon: const Icon(Icons.tune),
+              ),
               ListenableBuilder(
                 listenable: Listenable.merge([lecteur.arretPrevu, lecteur.arretFinMorceau]),
                 builder: (context, _) {
@@ -69,7 +91,7 @@ class PageLecture extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                     child: Column(children: [
                       Expanded(
-                        child: StreamBuilder(
+                        child: _paroles ? VueParoles(m) : StreamBuilder(
                           stream: lecteur.positions,
                           builder: (context, _) => Disque(
                             morceau: m,

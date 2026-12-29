@@ -2,6 +2,18 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.2.0
+
+- Infos, pochettes et paroles manquantes cherchées en ligne, si vous l'acceptez. Une réponse n'est
+  appliquée seule que si elle est sûre ; les autres sont à vérifier dans les réglages.
+- Infos d'un morceau modifiables à la main, sans toucher au fichier.
+- Paroles synchronisées.
+- Son : égaliseur 5 ou 10 bandes, basses, effet stéréo, réverbération, volume homogène, vitesse, fondu.
+- Apparence : cinq palettes, clair ou sombre, image de fond.
+- Widget d'écran d'accueil et Android Auto.
+- « Pour vous », bilan mensuel à partager, sonnerie, partage de fichiers.
+- Sauvegarde et restauration des playlists, favoris, historique et réglages.
+
 ## 0.1.0
 
 Première version d'essai.

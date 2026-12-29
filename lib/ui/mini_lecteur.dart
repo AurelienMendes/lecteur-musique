@@ -12,10 +12,10 @@ class MiniLecteur extends StatelessWidget {
   Widget build(BuildContext context) {
     final lecteur = Services.de(context).lecteur;
     final theme = Theme.of(context);
-    return ValueListenableBuilder(
-      valueListenable: lecteur.courant,
-      builder: (context, courant, _) {
-        final m = courant?.contenu;
+    return ListenableBuilder(
+      listenable: Listenable.merge([lecteur.courant, Services.de(context).bibliotheque]),
+      builder: (context, _) {
+        final m = lecteur.courant.value?.contenu;
         if (m == null) return const SizedBox.shrink();
         return Material(
           color: theme.colorScheme.surfaceContainerHighest,

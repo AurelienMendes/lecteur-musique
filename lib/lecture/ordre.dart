@@ -4,7 +4,7 @@ import 'dart:math';
 /// place est un objet distinct.
 class Place<T> {
   Place(this.contenu);
-  final T contenu;
+  T contenu;
 }
 
 /// Ordre aléatoire : [courant] en tête, le reste mélangé.

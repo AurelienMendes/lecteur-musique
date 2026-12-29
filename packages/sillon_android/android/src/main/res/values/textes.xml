@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_nom">Lecture en cours</string>
+    <string name="widget_vide">Aucun morceau en cours</string>
+    <string name="widget_precedent">Morceau précédent</string>
+    <string name="widget_lecture">Lecture ou pause</string>
+    <string name="widget_suivant">Morceau suivant</string>
+</resources>

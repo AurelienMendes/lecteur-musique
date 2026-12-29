@@ -13,6 +13,8 @@ class Morceau {
     required this.ajoute,
     this.piste = 0,
     this.annee = 0,
+    this.pochette,
+    this.albumRenseigne = false,
   });
 
   factory Morceau.depuisAndroid(Map<Object?, Object?> m) {
@@ -53,6 +55,35 @@ class Morceau {
   final String dossier;
   final DateTime ajoute;
 
+  /// Image choisie ou trouvée en ligne ; null : celle du fichier.
+  final String? pochette;
+
+  /// L'album vient de l'utilisateur ou du web, pas du fichier.
+  final bool albumRenseigne;
+
+  /// Ce qui réunit les morceaux d'un même album.
+  Object get cleAlbum => albumRenseigne ? normaliser(album) : albumId;
+
+  /// Le même morceau, avec les infos ajoutées par-dessus celles du fichier.
+  Morceau avec(InfosMorceau? i) => i == null
+      ? this
+      : Morceau(
+          id: id,
+          titre: i.titre ?? titre,
+          artiste: i.artiste ?? artiste,
+          album: i.album ?? album,
+          albumId: albumId,
+          duree: duree,
+          piste: i.piste ?? piste,
+          annee: i.annee ?? annee,
+          fichier: fichier,
+          taille: taille,
+          dossier: dossier,
+          ajoute: ajoute,
+          pochette: i.pochette,
+          albumRenseigne: i.album != null,
+        );
+
   /// Identité du fichier pour les playlists, les favoris et l'historique. Elle ne
   /// contient pas le dossier : un morceau déplacé garde tout.
   String get cle => '$taille:$fichier';
@@ -66,6 +97,74 @@ class Morceau {
   }
 
   static String _sansBarre(String s) => s.endsWith('/') ? s.substring(0, s.length - 1) : s;
+}
+
+/// Infos gardées dans l'appli, sans toucher au fichier. Un champ null laisse voir
+/// celui du fichier.
+class InfosMorceau {
+  const InfosMorceau({
+    required this.origine,
+    this.titre,
+    this.artiste,
+    this.album,
+    this.annee,
+    this.piste,
+    this.pochette,
+  });
+
+  final OrigineInfos origine;
+  final String? titre;
+  final String? artiste;
+  final String? album;
+  final int? annee;
+  final int? piste;
+
+  /// Chemin de l'image.
+  final String? pochette;
+
+  InfosMorceau avecPochette(String? chemin) => InfosMorceau(
+        origine: origine,
+        titre: titre,
+        artiste: artiste,
+        album: album,
+        annee: annee,
+        piste: piste,
+        pochette: chemin,
+      );
+
+  Map<String, Object?> enLigne() => {
+        'origine': origine.name,
+        'titre': titre,
+        'artiste': artiste,
+        'album': album,
+        'annee': annee,
+        'piste': piste,
+        'pochette': pochette,
+      };
+
+  static InfosMorceau depuisLigne(Map<String, Object?> l) => InfosMorceau(
+        origine: OrigineInfos.values.asNameMap()[l['origine']] ?? OrigineInfos.manuel,
+        titre: l['titre'] as String?,
+        artiste: l['artiste'] as String?,
+        album: l['album'] as String?,
+        annee: l['annee'] as int?,
+        piste: l['piste'] as int?,
+        pochette: l['pochette'] as String?,
+      );
+}
+
+enum OrigineInfos {
+  /// Trouvées en ligne, correspondance sûre.
+  web,
+
+  /// Plusieurs réponses possibles : à l'utilisateur de choisir.
+  aVerifier,
+
+  /// Cherché, rien trouvé.
+  rien,
+
+  /// Saisies ou choisies par l'utilisateur : jamais remplacées automatiquement.
+  manuel,
 }
 
 /// Album, artiste ou dossier : un nom et ses morceaux.

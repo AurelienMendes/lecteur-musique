@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Infos, pochettes et paroles cherchées en ligne, seulement si l'utilisateur l'active. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Sillon"
         android:name="${applicationName}"
@@ -47,6 +49,10 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON"/>
             </intent-filter>
         </receiver>
+        <!-- Android Auto. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc"/>
         <meta-data android:name="flutterEmbedding" android:value="2"/>
     </application>
     <queries>

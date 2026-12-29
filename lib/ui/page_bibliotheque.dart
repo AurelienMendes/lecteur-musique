@@ -55,6 +55,7 @@ class _PageBibliothequeState extends State<PageBibliotheque> {
               : TabBarView(children: [
                   ListeMorceaux(
                     _tri == Tri.titre ? b.morceaux : trier(b.morceaux, _tri),
+                    enTete: const _EnLigne(),
                     tri: PopupMenuButton<Tri>(
                       tooltip: 'Trier les titres',
                       initialValue: _tri,
@@ -104,6 +105,54 @@ class _PageBibliothequeState extends State<PageBibliotheque> {
           );
         },
       );
+}
+
+/// Propose une fois de compléter les infos en ligne, puis montre l'avancement.
+class _EnLigne extends StatelessWidget {
+  const _EnLigne();
+
+  @override
+  Widget build(BuildContext context) {
+    final Services(:reglages, :infos) = Services.de(context);
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([reglages, infos]),
+      builder: (context, _) {
+        if (reglages.enLigne == null) {
+          return ColoredBox(
+            color: theme.colorScheme.surfaceContainer,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+                Text('Compléter les morceaux en ligne ?', style: theme.textTheme.bodyLarge),
+                Text(
+                  "Pour trouver l'artiste, l'album, la pochette et les paroles manquants, Sillon envoie le titre, "
+                  "l'artiste et la durée à MusicBrainz et LRCLIB. Vos fichiers ne sont pas modifiés.",
+                  style: theme.textTheme.bodyMedium,
+                ),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  TextButton(
+                    onPressed: () => reglages.changer(() => reglages.enLigne = false),
+                    child: const Text('Non merci'),
+                  ),
+                  FilledButton(
+                    onPressed: () => reglages.changer(() => reglages.enLigne = true),
+                    child: const Text('Compléter'),
+                  ),
+                ]),
+              ]),
+            ),
+          );
+        }
+        if (infos.restants == 0) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Text('Recherche des infos en ligne : encore ${compter(infos.restants, 'titre')}',
+              style: theme.textTheme.bodyMedium),
+        );
+      },
+    );
+  }
 }
 
 class _Album extends StatelessWidget {

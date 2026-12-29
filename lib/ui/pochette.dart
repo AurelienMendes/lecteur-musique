@@ -29,7 +29,7 @@ class _PochetteState extends State<Pochette> {
   @override
   void didUpdateWidget(Pochette ancien) {
     super.didUpdateWidget(ancien);
-    if (ancien.morceau?.id != widget.morceau?.id) {
+    if (ancien.morceau?.id != widget.morceau?.id || ancien.morceau?.pochette != widget.morceau?.pochette) {
       _image = null;
       _charger();
     }
@@ -38,7 +38,7 @@ class _PochetteState extends State<Pochette> {
   Future<void> _charger() async {
     final m = widget.morceau;
     if (m == null) return;
-    final image = await Services.de(context).bibliotheque.mediatheque.pochette(m.id, widget.cote > 100 ? 800 : 180);
+    final image = await Services.de(context).bibliotheque.image(m, widget.cote > 100 ? 800 : 180);
     if (mounted && widget.morceau?.id == m.id && image != null) setState(() => _image = image);
   }
 

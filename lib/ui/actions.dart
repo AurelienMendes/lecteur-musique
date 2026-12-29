@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../modeles.dart';
 import 'page_groupe.dart';
+import 'page_infos.dart';
 import 'pochette.dart';
 import 'services.dart';
 
@@ -53,6 +54,16 @@ Future<void> menuMorceau(BuildContext context, Morceau m, {Playlist? playlist}) 
                 () => ouvrir(context, PageGroupe.album(services.bibliotheque.albumDe(m)))),
             action(Icons.person_outline, "Voir l'artiste",
                 () => ouvrir(context, PageGroupe.artiste(services.bibliotheque.artisteDe(m)))),
+            action(Icons.edit_outlined, 'Modifier les infos', () => ouvrir(context, PageInfos(m))),
+            action(Icons.share_outlined, 'Partager le fichier', () => services.bibliotheque.android.partager([m])),
+            action(Icons.notifications_active_outlined, 'Définir comme sonnerie', () async {
+              final fait = await services.bibliotheque.android.sonnerie(m);
+              if (!context.mounted) return;
+              informer(
+                context,
+                fait ? '« ${m.titre} » est la nouvelle sonnerie' : 'Donnez l’accord dans cet écran, puis recommencez',
+              );
+            }),
             if (playlist != null)
               action(Icons.remove_circle_outline, 'Retirer de « ${playlist.nom} »',
                   () => services.carnet.retirerDePlaylist(playlist, {m.cle})),

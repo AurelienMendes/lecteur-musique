@@ -1,8 +1,9 @@
-package fr.aurelienmendes.sillon
+package fr.aurelienmendes.sillon.natif
 
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
 import java.io.ByteArrayOutputStream
@@ -10,7 +11,7 @@ import java.io.IOException
 
 /** Lit la bibliothèque audio que tient Android (MediaStore). */
 class Mediatheque(private val contexte: Context) {
-    private val source = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    private val source: Uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
     fun morceaux(): List<Map<String, Any?>> {
         val colonnes = arrayOf(
@@ -27,8 +28,9 @@ class Mediatheque(private val contexte: Context) {
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.RELATIVE_PATH,
         )
-        // IS_MUSIC écarte les sonneries, alarmes et notifications.
-        val filtre = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 0"
+        // IS_MUSIC écarte les sonneries, alarmes et notifications. Pas de filtre sur la
+        // durée : Android ne la connaît pas toujours juste après une copie.
+        val filtre = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val liste = ArrayList<Map<String, Any?>>()
         contexte.contentResolver.query(source, colonnes, filtre, null, null)?.use { c ->
             while (c.moveToNext()) {
@@ -53,11 +55,13 @@ class Mediatheque(private val contexte: Context) {
         return liste
     }
 
+    fun adresse(id: Long): Uri = ContentUris.withAppendedId(source, id)
+
     /** Pochette du morceau en JPEG, ou null s'il n'en a pas. */
     fun pochette(id: Long, taille: Int): ByteArray? {
         val vignette = try {
             contexte.contentResolver.loadThumbnail(
-                ContentUris.withAppendedId(source, id), Size(taille, taille), null,
+                adresse(id), Size(taille, taille), null,
             )
         } catch (_: IOException) {
             return null

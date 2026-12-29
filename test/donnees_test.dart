@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sillon/donnees/bibliotheque.dart';
 import 'package:sillon/donnees/carnet.dart';
-import 'package:sillon/donnees/mediatheque.dart';
+import 'package:sillon/donnees/android.dart';
 import 'package:sillon/lecture/ordre.dart';
 
 import 'modeles_test.dart' show morceau;
@@ -25,7 +25,7 @@ void main() {
 
   test('un dossier masqué disparaît, puis revient', () async {
     final carnet = Carnet(null);
-    final b = Bibliotheque(Mediatheque(), carnet)
+    final b = Bibliotheque(Android(), carnet)
       ..charger([morceau(1, 'a'), morceau(2, 'note vocale', dossier: 'WhatsApp')]);
     await carnet.masquer('WhatsApp', masque: true);
     expect(b.morceaux.single.titre, 'a');
@@ -35,7 +35,7 @@ void main() {
   });
 
   test("un album suit l'ordre des pistes", () {
-    final b = Bibliotheque(Mediatheque(), Carnet(null))
+    final b = Bibliotheque(Android(), Carnet(null))
       ..charger([morceau(1, 'a', piste: 2), morceau(2, 'b', piste: 1), morceau(3, 'c', album: 2)]);
     expect(b.albums, hasLength(2));
     expect(b.albums.first.morceaux.map((m) => m.titre), ['b', 'a']);

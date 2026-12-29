@@ -1,0 +1,27 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Définir un morceau comme sonnerie (accord demandé à ce moment-là). -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <application>
+        <receiver
+            android:name=".WidgetLecture"
+            android:exported="false"
+            android:label="@string/widget_nom">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lecture"/>
+        </receiver>
+        <!-- Prête l'image du bilan à l'appli choisie pour le partage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.partage"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/partage"/>
+        </provider>
+    </application>
+</manifest>

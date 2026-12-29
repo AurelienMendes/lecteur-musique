@@ -6,17 +6,14 @@ Lecteur de musique locale pour Android, sans pub, en Flutter. Android 10 minimum
 
 ```
 lib/
-├── main.dart                   démarrage du service audio et de l'appli
-├── modeles.dart                morceau, playlist, tri, recherche
-├── donnees/
-│   ├── mediatheque.dart        fichiers audio et pochettes (code Android : Mediatheque.kt)
-│   ├── bibliotheque.dart       rangement par album, artiste, dossier
-│   └── carnet.dart             favoris, playlists, écoutes (SQLite)
-├── lecture/
-│   ├── lecteur.dart            lecture, file d'attente, minuterie, notification
-│   └── ordre.dart              mélange et seuil d'écoute
-└── ui/                         écrans
-tool/essai_emulateur.py         essai de l'APK sur un vrai Android
+├── modeles.dart        morceau, playlist, tri, recherche
+├── donnees/            android (canal natif), bibliotheque, carnet (SQLite), reglages,
+│                       infos_en_ligne (MusicBrainz), paroles (LRC, LRCLIB), bilan
+├── lecture/            lecteur (file, notification, effets, Android Auto), ordre
+└── ui/                 écrans
+packages/sillon_android/  code Kotlin : fichiers audio, effets, widget, partage
+tool/essai_emulateur.py   essai de l'APK sur un vrai Android
+docs/                     fiche Play Store et politique de confidentialité
 ```
 
 Un morceau est reconnu par son nom de fichier et sa taille, pas par son dossier : le déplacer ne

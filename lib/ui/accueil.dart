@@ -8,6 +8,7 @@ import 'liste_morceaux.dart';
 import 'mini_lecteur.dart';
 import 'page_bibliotheque.dart';
 import 'page_playlists.dart';
+import 'page_pour_vous.dart';
 import 'page_recherche.dart';
 import 'services.dart';
 
@@ -35,6 +36,7 @@ class _AccueilState extends State<Accueil> with WidgetsBindingObserver {
 
   Future<void> _demarrer() async {
     final s = Services.de(context);
+    await s.lecteur.preparer();
     await s.bibliotheque.actualiser();
     if (s.bibliotheque.etat == EtatBibliotheque.prete) await s.lecteur.restaurer();
   }
@@ -55,7 +57,7 @@ class _AccueilState extends State<Accueil> with WidgetsBindingObserver {
   Future<void> _autoriser() async {
     final b = Services.de(context).bibliotheque;
     // Après un refus, Android ne repose plus la question : on ouvre ses paramètres.
-    if (_refuse) return b.mediatheque.ouvrirReglages();
+    if (_refuse) return b.android.ouvrirReglages();
     final ok = await b.demanderAcces();
     if (!ok && mounted) setState(() => _refuse = true);
   }
@@ -85,7 +87,7 @@ class _AccueilState extends State<Accueil> with WidgetsBindingObserver {
         EtatBibliotheque.prete => Scaffold(
             body: IndexedStack(
               index: _onglet,
-              children: const [PageBibliotheque(), PagePlaylists(), PageRecherche()],
+              children: const [PageBibliotheque(), PagePourVous(), PagePlaylists(), PageRecherche()],
             ),
             bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
               const MiniLecteur(),
@@ -94,6 +96,7 @@ class _AccueilState extends State<Accueil> with WidgetsBindingObserver {
                 onDestinationSelected: (i) => setState(() => _onglet = i),
                 destinations: const [
                   NavigationDestination(icon: Icon(Icons.library_music_outlined), label: 'Bibliothèque'),
+                  NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), label: 'Pour vous'),
                   NavigationDestination(icon: Icon(Icons.queue_music), label: 'Playlists'),
                   NavigationDestination(icon: Icon(Icons.search), label: 'Recherche'),
                 ],

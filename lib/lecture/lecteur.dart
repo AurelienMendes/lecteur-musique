@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../donnees/bibliotheque.dart';
 import '../donnees/carnet.dart';
+import '../donnees/reglages.dart';
 import '../modeles.dart';
 import 'ordre.dart';
 
@@ -19,12 +20,13 @@ typedef Entree = Place<Morceau>;
 /// La file est toujours dans l'ordre réel de lecture. Le mode aléatoire la
 /// réorganise et garde l'ordre d'origine pour y revenir.
 class Lecteur extends BaseAudioHandler with SeekHandler {
-  Lecteur(this._bibliotheque, this._carnet) {
+  Lecteur(this._bibliotheque, this._carnet, this._reglages) {
     _initialiser();
   }
 
   final Bibliotheque _bibliotheque;
   final Carnet _carnet;
+  final Reglages _reglages;
   // Un fichier illisible est sauté, sans boucler si toute la file l'est.
   final _audio = AudioPlayer(maxSkipsOnError: 5);
 
@@ -49,6 +51,8 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   bool _ecouteNotee = false;
   bool _restauree = false;
   int _derniereSauvegarde = 0;
+  int _session = 0;
+  Future<void>? _preparation;
 
   Stream<Duration> get positions => _audio.positionStream;
   Duration get position => _audio.position;
@@ -59,6 +63,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     _audio.playingStream.listen((joue) {
       enLecture.value = joue;
       _diffuser();
+      _montrerWidget();
       if (!joue) _garderPosition();
     });
     _audio.currentIndexStream.listen((_) => _suivreIndex());
@@ -83,8 +88,76 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       debugPrint('Lecture impossible : $e');
       _erreurs.add('Fichier illisible, passage au morceau suivant');
     });
+    _audio.androidAudioSessionIdStream.listen((id) {
+      _session = id ?? 0;
+      _appliquerEffets();
+    });
+    _reglages.addListener(_surReglages);
+    _bibliotheque.addListener(_surBibliotheque);
+    _surReglages();
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
+  }
+
+  /// Lit la bibliothèque et reprend la dernière file. Appelé au démarrage, même sans
+  /// écran : un bouton de casque ou le widget peut avoir réveillé l'appli.
+  Future<void> preparer() => _preparation ??= () async {
+        await _bibliotheque.actualiser();
+        if (_bibliotheque.etat == EtatBibliotheque.prete) await restaurer();
+      }();
+
+  // Effets et réglages
+
+  void _surReglages() {
+    if (_audio.speed != _reglages.vitesse) _audio.setSpeed(_reglages.vitesse);
+    if (_reglages.fondu == 0 && _audio.volume != 1) _audio.setVolume(1);
+    _appliquerEffets();
+  }
+
+  Future<void> _appliquerEffets() async {
+    final r = _reglages;
+    if (_session == 0) return;
+    try {
+      await _bibliotheque.android.effets({
+        'session': _session,
+        'actif': r.egaliseur,
+        'frequences': r.gains.length == 5 ? frequences5 : frequences10,
+        'gains': r.gains,
+        'graves': r.graves,
+        'espace': r.espace,
+        'salle': r.salle,
+        'homogene': r.homogene,
+      });
+    } on Exception catch (e) {
+      debugPrint('Effets impossibles : $e');
+    }
+  }
+
+  /// Des infos ont changé : la file, la notification et le widget suivent.
+  void _surBibliotheque() {
+    for (final e in file.value) {
+      e.contenu = _bibliotheque.parCle(e.contenu.cle) ?? e.contenu;
+    }
+    final m = courant.value?.contenu;
+    if (m != null) _annoncer(m);
+  }
+
+  Morceau? _surWidget;
+  bool? _widgetJoue;
+
+  Future<void> _montrerWidget() async {
+    final m = courant.value?.contenu;
+    final joue = _audio.playing;
+    if (identical(m, _surWidget) && joue == _widgetJoue) return;
+    _surWidget = m;
+    _widgetJoue = joue;
+    try {
+      final image = m == null ? null : await _bibliotheque.image(m, 180);
+      if (!identical(m, courant.value?.contenu)) return;
+      await _bibliotheque.android.widget(titre: m?.titre, artiste: m?.artiste, joue: joue, pochette: image);
+    } on Exception catch (e) {
+      debugPrint('Widget impossible : $e');
+    }
   }
 
   // Lancer la lecture
@@ -278,6 +351,8 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    // Réveil sans écran : on attend la dernière file.
+    if (file.value.isEmpty) await preparer();
     if (file.value.isEmpty) return;
     // Le futur de just_audio ne se termine qu'à la pause.
     unawaited(_audio.play());
@@ -358,20 +433,115 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     courant.value = e;
     _ecouteNotee = false;
     final m = e?.contenu;
-    mediaItem.add(
-      m == null
-          ? null
-          : MediaItem(
-              id: '${m.id}',
-              title: m.titre,
-              artist: m.artiste,
-              album: m.album,
-              duration: m.duree,
-              artUri: m.uri,
-            ),
-    );
+    if (m == null) {
+      mediaItem.add(null);
+      _montrerWidget();
+    } else {
+      _annoncer(m);
+    }
     _diffuser();
     _garderPosition(depuisDebut: true);
+  }
+
+  Morceau? _annonce;
+
+  /// Notification, écran verrouillé, casque et voiture.
+  void _annoncer(Morceau m) {
+    if (identical(m, _annonce)) return;
+    _annonce = m;
+    mediaItem.add(_fiche(m));
+    _montrerWidget();
+  }
+
+  static MediaItem _fiche(Morceau m, {String? id}) => MediaItem(
+        id: id ?? 'morceau/${m.cle}',
+        title: m.titre,
+        artist: m.artiste,
+        album: m.album,
+        duration: m.duree,
+        artUri: m.pochette == null ? m.uri : Uri.file(m.pochette!),
+        // Pour une adresse « content: », demande la pochette et non le fichier audio.
+        extras: m.pochette == null ? const {'loadThumbnailUri': 'oui'} : null,
+      );
+
+  // Voiture (Android Auto) : parcourir et lancer la musique
+
+  static MediaItem _dossierAuto(String id, String nom, [String? detail]) =>
+      MediaItem(id: id, title: nom, displaySubtitle: detail, playable: false);
+
+  @override
+  Future<List<MediaItem>> getChildren(String parentMediaId, [Map<String, dynamic>? options]) async {
+    await preparer();
+    final b = _bibliotheque;
+    if (parentMediaId == AudioService.recentRootId) {
+      final m = courant.value?.contenu;
+      return [if (m != null) _fiche(m)];
+    }
+    if (parentMediaId == AudioService.browsableRootId) {
+      return [
+        _dossierAuto('playlists', 'Playlists'),
+        _dossierAuto('albums', 'Albums'),
+        _dossierAuto('artistes', 'Artistes'),
+      ];
+    }
+    return switch (parentMediaId) {
+      'playlists' => [
+          _dossierAuto('liste/favoris', 'Favoris'),
+          _dossierAuto('liste/recents', 'Écoutés récemment'),
+          for (final pl in _carnet.playlists)
+            _dossierAuto('liste/${pl.id}', pl.nom, compter(pl.cles.length, 'titre')),
+        ],
+      'albums' => [for (final a in b.albums) _dossierAuto('album/${a.morceaux.first.cle}', a.nom, a.detail)],
+      'artistes' => [
+          for (final a in b.artistes) _dossierAuto('artiste/${a.morceaux.first.cle}', a.nom, a.detail),
+        ],
+      _ => [
+          for (final m in _contenu(parentMediaId)) _fiche(m, id: '$parentMediaId//${m.cle}'),
+        ],
+    };
+  }
+
+  List<Morceau> _contenu(String liste) {
+    final coupe = liste.indexOf('/');
+    if (coupe < 0) return const [];
+    final cle = liste.substring(coupe + 1);
+    final b = _bibliotheque;
+    final m = b.parCle(cle);
+    return switch (liste.substring(0, coupe)) {
+      'album' when m != null => b.albumDe(m).morceaux,
+      'artiste' when m != null => b.artisteDe(m).morceaux,
+      'liste' when cle == 'favoris' => b.retrouver(_carnet.favoris),
+      'liste' when cle == 'recents' => b.retrouver(_carnet.recents),
+      'liste' => b.retrouver(_carnet.playlists.where((p) => '${p.id}' == cle).firstOrNull?.cles ?? const []),
+      _ => const [],
+    };
+  }
+
+  @override
+  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
+    await preparer();
+    final coupe = mediaId.indexOf('//');
+    if (coupe >= 0) {
+      final liste = _contenu(mediaId.substring(0, coupe));
+      final i = liste.indexWhere((m) => m.cle == mediaId.substring(coupe + 2));
+      if (i >= 0) return jouer(liste, debut: i);
+    }
+    final m = _bibliotheque.parCle(mediaId.replaceFirst('morceau/', ''));
+    if (m != null) await jouer([m]);
+  }
+
+  /// « Ok Google, mets… » : sans précision, on mélange tout.
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async {
+    await preparer();
+    final trouves = chercher(_bibliotheque.morceaux, query);
+    trouves.isEmpty ? await jouer(_bibliotheque.morceaux, melange: true) : await jouer(trouves, debut: 0);
+  }
+
+  @override
+  Future<List<MediaItem>> search(String query, [Map<String, dynamic>? extras]) async {
+    await preparer();
+    return chercher(_bibliotheque.morceaux, query).take(50).map(_fiche).toList();
   }
 
   void _surPosition(Duration position) {
@@ -380,6 +550,10 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     if (!_ecouteNotee && position >= seuilEcoute(m.duree)) {
       _ecouteNotee = true;
       _carnet.noterEcoute(m);
+    }
+    if (_reglages.fondu > 0) {
+      final v = volumeFondu(position, duree, _reglages.fondu);
+      if ((v - _audio.volume).abs() > .01) _audio.setVolume(v);
     }
     final maintenant = DateTime.now().millisecondsSinceEpoch;
     if (maintenant - _derniereSauvegarde > 15000) _garderPosition();

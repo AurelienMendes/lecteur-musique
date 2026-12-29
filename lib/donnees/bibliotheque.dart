@@ -1,23 +1,28 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../modeles.dart';
 import 'carnet.dart';
-import 'mediatheque.dart';
+import 'android.dart';
 
 enum EtatBibliotheque { chargement, aAutoriser, prete }
 
 /// Les morceaux du téléphone, rangés par album, artiste et dossier.
 class Bibliotheque extends ChangeNotifier {
-  Bibliotheque(this.mediatheque, this._carnet) {
+  Bibliotheque(this.android, this._carnet) {
     _carnet.addListener(_surCarnet);
   }
 
-  final Mediatheque mediatheque;
+  final Android android;
   final Carnet _carnet;
 
   EtatBibliotheque etat = EtatBibliotheque.chargement;
 
+  /// Tels que lus dans les fichiers.
+  List<Morceau> _bruts = const [];
+  int _versionInfos = 0;
   List<Morceau> _tous = const [];
   Map<String, Morceau> _parCle = const {};
   Set<String> _masques = const {};
@@ -33,10 +38,10 @@ class Bibliotheque extends ChangeNotifier {
 
   Future<void> actualiser() async {
     try {
-      if (!await mediatheque.autorise()) {
+      if (!await android.autorise()) {
         etat = EtatBibliotheque.aAutoriser;
       } else {
-        charger(await mediatheque.morceaux());
+        charger(await android.morceaux());
         return;
       }
     } on MissingPluginException {
@@ -50,24 +55,51 @@ class Bibliotheque extends ChangeNotifier {
 
   /// Renvoie false si l'utilisateur a refusé.
   Future<bool> demanderAcces() async {
-    final ok = await mediatheque.demander();
+    final ok = await android.demander();
     if (ok) await actualiser();
     return ok;
   }
 
   @visibleForTesting
   void charger(List<Morceau> liste) {
-    _tous = trier(liste, Tri.titre);
-    _parCle = {for (final m in _tous) m.cle: m};
+    _bruts = liste;
+    _completer();
     etat = EtatBibliotheque.prete;
     _ranger();
   }
+
+  /// Pose les infos ajoutées par-dessus celles des fichiers.
+  void _completer() {
+    _versionInfos = _carnet.versionInfos;
+    _tous = trier([for (final m in _bruts) m.avec(_carnet.infos[m.cle])], Tri.titre);
+    _parCle = {for (final m in _tous) m.cle: m};
+  }
+
+  Morceau? parCle(String cle) => _parCle[cle];
+
+  /// Pochette ajoutée, sinon celle du fichier.
+  Future<Uint8List?> image(Morceau m, int taille) async {
+    final chemin = m.pochette;
+    if (chemin != null) {
+      try {
+        return await File(chemin).readAsBytes();
+      } on FileSystemException {
+        // Image effacée : on retombe sur celle du fichier.
+      }
+    }
+    return android.pochette(m.id, taille);
+  }
+
+  /// Morceaux visibles tels que lus dans les fichiers, sans les infos ajoutées.
+  List<Morceau> get bruts => _bruts.where((m) => !_masques.contains(m.dossier)).toList();
+
+  Morceau? brut(String cle) => _bruts.where((m) => m.cle == cle).firstOrNull;
 
   /// Retrouve les morceaux encore présents sur le téléphone, dans l'ordre donné.
   List<Morceau> retrouver(Iterable<String> cles) => [for (final c in cles) ?_parCle[c]];
 
   Groupe albumDe(Morceau m) => albums.firstWhere(
-        (a) => a.morceaux.first.albumId == m.albumId,
+        (a) => a.morceaux.first.cleAlbum == m.cleAlbum,
         orElse: () => Groupe(m.album, m.artiste, [m]),
       );
 
@@ -77,14 +109,16 @@ class Bibliotheque extends ChangeNotifier {
       );
 
   void _surCarnet() {
-    if (!setEquals(_masques, _carnet.dossiersMasques)) _ranger();
+    final infos = _versionInfos != _carnet.versionInfos;
+    if (infos) _completer();
+    if (infos || !setEquals(_masques, _carnet.dossiersMasques)) _ranger();
   }
 
   void _ranger() {
     _masques = {..._carnet.dossiersMasques};
     morceaux = _tous.where((m) => !_masques.contains(m.dossier)).toList();
 
-    albums = _grouper(morceaux, (m) => m.albumId, (liste) {
+    albums = _grouper(morceaux, (m) => m.cleAlbum, (liste) {
       liste.sort((a, b) => a.piste.compareTo(b.piste));
       final artistes = liste.map((m) => m.artiste).toSet();
       return Groupe(liste.first.album, artistes.length == 1 ? artistes.first : 'Plusieurs artistes', liste);

@@ -1,0 +1,19 @@
+name: sillon_android
+description: Partie Android de Sillon (fichiers audio, effets, widget, partage).
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+  flutter: ">=3.32.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: fr.aurelienmendes.sillon.natif
+        pluginClass: SillonPlugin
