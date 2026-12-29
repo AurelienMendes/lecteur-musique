@@ -5,6 +5,22 @@ import '../modeles.dart';
 /// Reconnaître un morceau malgré un titre mal rangé, du genre
 /// « 03. Zoé Lune - Matin clair (Official Video) ft. Max [HD] ».
 
+/// Un album, ou une édition d'album, où figure le morceau. Tous n'ont pas de pochette.
+class Edition {
+  const Edition({this.album, this.sortie, this.groupe, this.annee, this.piste, this.rang = 0});
+
+  final String? album;
+
+  /// Identifiants MusicBrainz de l'édition et de l'album.
+  final String? sortie;
+  final String? groupe;
+  final int? annee;
+  final int? piste;
+
+  /// 0 pour un album officiel d'origine ; plus pour les compilations, singles, pirates.
+  final int rang;
+}
+
 /// Une réponse possible d'une base en ligne.
 class Candidat {
   const Candidat({
@@ -16,6 +32,7 @@ class Candidat {
     this.annee,
     this.piste,
     this.duree,
+    this.editions = const [],
   });
 
   final String titre;
@@ -28,6 +45,25 @@ class Candidat {
   final int? annee;
   final int? piste;
   final Duration? duree;
+
+  /// Toutes les éditions connues, la préférée en premier.
+  final List<Edition> editions;
+}
+
+/// Où chercher la pochette : l'album affiché d'abord, puis les albums d'origine, puis le
+/// reste. Un même album n'est proposé qu'une fois.
+List<Edition> editionsAEssayer(Iterable<Candidat> candidats, String? album) {
+  final voulu = simplifier(album ?? '');
+  int ordre(Edition e) => (voulu.isNotEmpty && simplifier(e.album ?? '') == voulu ? 0 : 10) + e.rang;
+  final vues = <String?>{};
+  final toutes = [for (final c in candidats) ...c.editions];
+  // Tri stable : à rang égal, l'ordre des réponses compte.
+  final tri = [for (final (i, e) in toutes.indexed) (i, e)]
+    ..sort((a, b) => ordre(a.$2) != ordre(b.$2) ? ordre(a.$2).compareTo(ordre(b.$2)) : a.$1.compareTo(b.$1));
+  return [
+    for (final (_, e) in tri)
+      if ((e.groupe ?? e.sortie) != null && vues.add(e.groupe ?? e.sortie)) e,
+  ];
 }
 
 /// Ce que le nom du morceau veut peut-être dire.
@@ -367,9 +403,20 @@ Candidat _candidat(Map<String, dynamic> r) {
 
   String date(Map<String, dynamic> s) => s['date'] as String? ?? '9999';
   sorties.sort((a, b) => rang(a) != rang(b) ? rang(a).compareTo(rang(b)) : date(a).compareTo(date(b)));
-  final s = sorties.firstOrNull;
-  final pistes = ((s?['media'] as List?)?.firstOrNull as Map?)?['track'] as List?;
-  final annee = date(s ?? const {'date': ''});
+  final editions = [
+    for (final s in sorties)
+      Edition(
+        album: s['title'] as String?,
+        sortie: s['id'] as String?,
+        groupe: (s['release-group'] as Map?)?['id'] as String?,
+        annee: date(s).length >= 4 && date(s) != '9999' ? int.tryParse(date(s).substring(0, 4)) : null,
+        piste: int.tryParse(
+          '${((((s['media'] as List?)?.firstOrNull as Map?)?['track'] as List?)?.firstOrNull as Map?)?['number']}',
+        ),
+        rang: rang(s),
+      ),
+  ];
+  final e = editions.firstOrNull;
   return Candidat(
     titre: r['title'] as String? ?? '',
     // Le nom est tantôt sur le crédit, tantôt sur l'artiste lui-même.
@@ -377,12 +424,13 @@ Candidat _candidat(Map<String, dynamic> r) {
         .whereType<Map<String, dynamic>>()
         .map((a) => '${a['name'] ?? (a['artist'] as Map?)?['name'] ?? ''}${a['joinphrase'] ?? ''}')
         .join(),
-    album: s?['title'] as String?,
-    sortie: s?['id'] as String?,
-    groupe: (s?['release-group'] as Map?)?['id'] as String?,
-    annee: annee.length >= 4 && annee != '9999' ? int.tryParse(annee.substring(0, 4)) : null,
-    piste: int.tryParse('${(pistes?.firstOrNull as Map?)?['number']}'),
+    album: e?.album,
+    sortie: e?.sortie,
+    groupe: e?.groupe,
+    annee: e?.annee,
+    piste: e?.piste,
     duree: r['length'] is int ? Duration(milliseconds: r['length'] as int) : null,
+    editions: editions,
   );
 }
 

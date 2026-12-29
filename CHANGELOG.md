@@ -2,6 +2,13 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.4.1
+
+- Pochettes : quand MusicBrainz est occupé, l'appli réessaie jusqu'à obtenir une vraie réponse. Elle
+  abandonnait trop tôt, surtout pour les titres avec une mention comme « Extended Version ».
+- Si un album n'a pas d'image, les autres albums où figure le morceau sont essayés.
+- Les morceaux déjà reconnus sans pochette sont repris automatiquement.
+
 ## 0.4.0
 
 - Titres mieux reconnus : provenance (« From the Movie… »), label (« [… Records] »), « Extended

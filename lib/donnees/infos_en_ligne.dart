@@ -16,7 +16,8 @@ import 'web.dart';
 /// l'album et la pochette ; LRCLIB prend le relais sur les titres mal rangés, ou quand
 /// MusicBrainz ne répond pas.
 class InfosEnLigne extends ChangeNotifier {
-  InfosEnLigne(this._bibliotheque, this._carnet, this._reglages, this._web) {
+  InfosEnLigne(this._bibliotheque, this._carnet, this._reglages, this._web, {Future<String> Function()? dossierImages})
+      : _dossierImages = dossierImages ?? (() async => p.join(await getDatabasesPath(), 'pochettes')) {
     _bibliotheque.addListener(lancer);
     _reglages.addListener(lancer);
   }
@@ -25,6 +26,7 @@ class InfosEnLigne extends ChangeNotifier {
   final Carnet _carnet;
   final Reglages _reglages;
   final Web _web;
+  final Future<String> Function() _dossierImages;
 
   bool _enCours = false;
   Timer? _relance;
@@ -59,15 +61,15 @@ class InfosEnLigne extends ChangeNotifier {
         notifyListeners();
         await _completer(aFaire.first);
       }
-      if (_reportes.isNotEmpty) throw const HorsLigne();
       await _chercherPochettes();
+      if (_reportes.isNotEmpty || _aIllustrer.isNotEmpty) throw const HorsLigne();
       horsLigne = false;
     } on HorsLigne {
-      // Repris dans 5 minutes, ou au retour dans l'appli.
+      // Repris dans 2 minutes, ou au retour dans l'appli.
       horsLigne = true;
       _reessayer = DateTime.now().add(const Duration(minutes: 1));
       _relance?.cancel();
-      _relance = Timer(const Duration(minutes: 5), lancer);
+      _relance = Timer(const Duration(minutes: 2), lancer);
     } finally {
       _reportes.clear();
       _enCours = false;
@@ -102,15 +104,20 @@ class InfosEnLigne extends ChangeNotifier {
       return;
     }
     final c = meilleur.candidat;
-    String? image;
+    ({String chemin, Edition edition})? image;
     var imageAChercher = sansImage && !complet;
     if (sansImage && complet) {
       try {
-        image = await telechargerPochette(c);
+        final surs = notes.where((n) => n.sur).map((n) => n.candidat);
+        image = await telechargerPochette(editionsAEssayer(surs, c.album));
       } on HorsLigne {
         imageAChercher = true;
       }
     }
+    // L'album dont on montre la pochette, sinon le premier trouvé.
+    final album = image?.edition.album ?? c.album;
+    final annee = image?.edition.annee ?? c.annee;
+    final piste = image == null ? c.piste : image.edition.piste;
     if (_carnet.infos.containsKey(m.cle)) return;
     // Le nom du fichier contenait autre chose que le titre : on le remplace.
     final titre = titreFinal(c, m.titre);
@@ -122,10 +129,10 @@ class InfosEnLigne extends ChangeNotifier {
         origine: OrigineInfos.web,
         titre: titreSale ? titre : null,
         artiste: mauvaisArtiste ? c.artiste : null,
-        album: sansAlbum ? c.album : null,
-        annee: m.annee == 0 ? c.annee : null,
-        piste: sansAlbum ? c.piste : null,
-        pochette: image,
+        album: sansAlbum ? album : null,
+        annee: m.annee == 0 ? annee : null,
+        piste: sansAlbum ? piste : null,
+        pochette: image?.chemin,
       ),
     );
     if (imageAChercher) await _carnet.ecrireEtat(_sansPochette, [..._aIllustrer, m.cle]);
@@ -135,36 +142,64 @@ class InfosEnLigne extends ChangeNotifier {
 
   List<String> get _aIllustrer => (_carnet.lireEtat(_sansPochette) as List? ?? const []).cast<String>();
 
-  /// Morceaux reconnus pendant que MusicBrainz ne répondait pas : leur pochette, leur
-  /// album et leur année restent à trouver.
+  /// Pochettes restées à trouver, parce qu'un service ne répondait pas. Un morceau n'est
+  /// rayé de la liste qu'après une vraie réponse.
   Future<void> _chercherPochettes() async {
+    await _reprendreSansPochette();
+    var pannes = 0;
     for (final cle in _aIllustrer) {
       final i = _carnet.infos[cle];
       final m = _bibliotheque.parCle(cle);
-      if (i != null && m != null && i.origine == OrigineInfos.web && i.pochette == null) {
-        final c = classer(await _musicBrainz((titre: m.titre, artiste: m.artiste)), m.titre, m.artiste, m.duree)
-            .where((n) => n.sur)
-            .firstOrNull
-            ?.candidat;
-        final image = c == null ? null : await telechargerPochette(c);
-        if (c != null && _carnet.infos[cle] == i) {
-          final sansAlbum = m.album == Morceau.albumInconnu || _estDossier(m);
+      final brut = _bibliotheque.brut(cle);
+      if (i != null &&
+          m != null &&
+          brut != null &&
+          i.pochette == null &&
+          m.artiste != Morceau.artisteInconnu &&
+          await _bibliotheque.android.pochette(m.id, 180) == null) {
+        final ({String chemin, Edition edition})? image;
+        try {
+          image = await chercherPochette(m.titre, m.artiste, m.duree, m.album);
+        } on HorsLigne {
+          // MusicBrainz en panne : inutile d'insister. Sinon, une seule image ne doit pas
+          // bloquer les autres.
+          if (DateTime.now().isBefore(_musicBrainzEnPanne) || ++pannes >= 3) return;
+          continue;
+        }
+        if (image != null && identical(_carnet.infos[cle], i)) {
+          final e = image.edition;
+          // Ce que l'utilisateur a saisi ne bouge pas.
+          final libre = i.origine == OrigineInfos.web;
+          final sansAlbum = libre && (brut.album == Morceau.albumInconnu || _estDossier(brut));
           await _carnet.noterInfos(
             cle,
             InfosMorceau(
-              origine: OrigineInfos.web,
+              origine: i.origine,
               titre: i.titre,
               artiste: i.artiste,
-              album: i.album ?? (sansAlbum ? c.album : null),
-              annee: i.annee ?? (m.annee == 0 ? c.annee : null),
-              piste: i.piste ?? (sansAlbum ? c.piste : null),
-              pochette: image,
+              album: sansAlbum ? e.album ?? i.album : i.album,
+              annee: libre && brut.annee == 0 ? e.annee ?? i.annee : i.annee,
+              piste: sansAlbum ? e.piste ?? i.piste : i.piste,
+              pochette: image.chemin,
             ),
           );
         }
       }
       await _carnet.ecrireEtat(_sansPochette, _aIllustrer.where((c) => c != cle).toList());
     }
+  }
+
+  /// Les versions précédentes abandonnaient trop tôt : on remet tous les morceaux
+  /// reconnus sans pochette dans la liste, une fois.
+  Future<void> _reprendreSansPochette() async {
+    const version = 1;
+    if (_carnet.lireEtat('versionPochettes') == version) return;
+    await _carnet.ecrireEtat(_sansPochette, {
+      ..._aIllustrer,
+      for (final MapEntry(:key, :value) in _carnet.infos.entries)
+        if (value.pochette == null && (value.titre ?? value.artiste ?? value.album) != null) key,
+    }.toList());
+    await _carnet.ecrireEtat('versionPochettes', version);
   }
 
   /// La recherche a progressé : on redonne leur chance aux morceaux non trouvés avant.
@@ -231,7 +266,7 @@ class InfosEnLigne extends ChangeNotifier {
   Future<List<Candidat>> _musicBrainz(Hypothese h, [Duration duree = Duration.zero]) async {
     if (DateTime.now().isBefore(_musicBrainzEnPanne)) throw const HorsLigne();
     // Une requête par seconde au plus.
-    final attente = _derniereRequete.add(const Duration(milliseconds: 1100)).difference(DateTime.now());
+    final attente = _derniereRequete.add(const Duration(milliseconds: 1300)).difference(DateTime.now());
     if (attente > Duration.zero) await Future<void>.delayed(attente);
     _derniereRequete = DateTime.now();
     // Tous les mots, dans n'importe quel ordre ; [simplifier] retire les signes que la
@@ -240,39 +275,60 @@ class InfosEnLigne extends ChangeNotifier {
     final Object? json;
     try {
       json = await _web.json(Uri.https('musicbrainz.org', '/ws/2/recording', {
-      'query': [
-        champ('recording', h.titre),
-        if (h.artiste case final a?)
-          champ('artist', a)
-        // Un titre seul : la durée évite d'être noyé sous les homonymes.
-        else if (duree > Duration.zero)
-          'dur:[${duree.inMilliseconds - 4000} TO ${duree.inMilliseconds + 4000}]',
-      ].join(' AND '),
-      'fmt': 'json',
-      'limit': '40',
+        'query': [
+          champ('recording', h.titre),
+          if (h.artiste case final a?)
+            champ('artist', a)
+          // Un titre seul : la durée évite d'être noyé sous les homonymes.
+          else if (duree > Duration.zero)
+            'dur:[${duree.inMilliseconds - 4000} TO ${duree.inMilliseconds + 4000}]',
+        ].join(' AND '),
+        'fmt': 'json',
+        'limit': '40',
       }));
     } on HorsLigne {
-      _musicBrainzEnPanne = DateTime.now().add(const Duration(minutes: 4));
+      _musicBrainzEnPanne = DateTime.now().add(const Duration(seconds: 90));
       rethrow;
     }
     return lireMusicBrainz(json);
   }
 
-  /// Chemin de l'image enregistrée, ou null s'il n'y en a pas.
-  Future<String?> telechargerPochette(Candidat c) async {
-    for (final chemin in [
-      if (c.sortie != null) '/release/${c.sortie}/front-500',
-      if (c.groupe != null) '/release-group/${c.groupe}/front-500',
-    ]) {
-      final image = await _web.octets(Uri.https('coverartarchive.org', chemin));
-      if (image == null) continue;
-      final fichier = File(p.join(await getDatabasesPath(), 'pochettes', '${c.sortie ?? c.groupe}.jpg'));
-      await fichier.parent.create(recursive: true);
-      await fichier.writeAsBytes(image);
-      return fichier.path;
+  /// Cherche la pochette d'un morceau dont on connaît le titre et l'artiste. null : aucun
+  /// de ses albums n'en a.
+  Future<({String chemin, Edition edition})?> chercherPochette(
+    String titre,
+    String artiste,
+    Duration duree, [
+    String? album,
+  ]) async {
+    for (final h in hypotheses(titre, artiste).take(4)) {
+      final surs = classer(await _musicBrainz(h), titre, artiste, duree).where((n) => n.sur).map((n) => n.candidat);
+      final image = await telechargerPochette(editionsAEssayer(surs, album));
+      if (image != null) return image;
     }
     return null;
   }
+
+  /// Essaie les éditions dans l'ordre jusqu'à trouver une image.
+  Future<({String chemin, Edition edition})?> telechargerPochette(List<Edition> editions) async {
+    for (final e in editions.take(8)) {
+      for (final adresse in [
+        if (e.groupe != null) '/release-group/${e.groupe}/front-500',
+        if (e.sortie != null) '/release/${e.sortie}/front-500',
+      ]) {
+        final image = await _web.octets(Uri.https('coverartarchive.org', adresse));
+        if (image == null) continue;
+        final fichier = File(p.join(await _dossierImages(), '${e.groupe ?? e.sortie}.jpg'));
+        await fichier.parent.create(recursive: true);
+        await fichier.writeAsBytes(image);
+        return (chemin: fichier.path, edition: e);
+      }
+    }
+    return null;
+  }
+
+  @visibleForTesting
+  void oublierPannes() => _reessayer = _musicBrainzEnPanne = DateTime(0);
 
   @override
   void dispose() {

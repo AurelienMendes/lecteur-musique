@@ -1,0 +1,196 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sillon/donnees/android.dart';
+import 'package:sillon/donnees/bibliotheque.dart';
+import 'package:sillon/donnees/carnet.dart';
+import 'package:sillon/donnees/identification.dart';
+import 'package:sillon/donnees/infos_en_ligne.dart';
+import 'package:sillon/donnees/reglages.dart';
+import 'package:sillon/donnees/web.dart';
+import 'package:sillon/modeles.dart';
+
+class _SansImage extends Android {
+  @override
+  Future<Uint8List?> pochette(int id, int taille) async => null;
+}
+
+/// Répond comme les vrais services. Seul l'album « groupe-origine » a une image.
+class _FauxWeb extends Web {
+  bool musicBrainzOccupe = false;
+  final adresses = <Uri>[];
+
+  @override
+  Future<Uint8List?> octets(Uri adresse) async {
+    adresses.add(adresse);
+    final Object json;
+    switch (adresse.host) {
+      case 'coverartarchive.org':
+        return adresse.path.contains('groupe-origine') ? Uint8List.fromList([1, 2, 3]) : null;
+      case 'lrclib.net':
+        json = adresse.queryParameters['track_name'] == 'toxic'
+            ? [
+                {
+                  'trackName': 'Toxic',
+                  'artistName': 'Britney Spears',
+                  'albumName': 'Greatest Hits: My Prerogative',
+                  'duration': 199.0,
+                },
+              ]
+            : <Object>[];
+      default:
+        if (musicBrainzOccupe) throw const HorsLigne();
+        // MusicBrainz ne connaît pas de « Toxic (Extended Version) ».
+        json = {
+          'recordings': [
+            if (!adresse.queryParameters['query']!.contains('extended'))
+              {
+                'title': 'Toxic',
+                'length': 199000,
+                'artist-credit': [
+                  {'name': 'Britney Spears'},
+                ],
+                'releases': [
+                  {
+                    'id': 'compil',
+                    'title': 'Greatest Hits: My Prerogative',
+                    'status': 'Official',
+                    'date': '2004',
+                    'release-group': {
+                      'id': 'groupe-compil',
+                      'primary-type': 'Album',
+                      'secondary-types': ['Compilation'],
+                    },
+                  },
+                  {
+                    'id': 'origine',
+                    'title': 'In the Zone',
+                    'status': 'Official',
+                    'date': '2003',
+                    'release-group': {'id': 'groupe-origine', 'primary-type': 'Album'},
+                  },
+                ],
+              },
+          ],
+        };
+    }
+    return utf8.encode(jsonEncode(json));
+  }
+}
+
+void main() {
+  final toxic = Morceau(
+    id: 1,
+    titre: 'Britney Spears - Toxic (Extended Version)',
+    artiste: Morceau.artisteInconnu,
+    album: 'Download',
+    albumId: 1,
+    duree: const Duration(seconds: 330),
+    fichier: 'toxic.mp3',
+    taille: 10,
+    dossier: 'Download',
+    ajoute: DateTime(2026),
+  );
+
+  late Carnet carnet;
+  late Bibliotheque bibliotheque;
+  late _FauxWeb web;
+  late InfosEnLigne infos;
+  late Directory dossier;
+
+  setUp(() async {
+    dossier = await Directory.systemTemp.createTemp('pochettes');
+    carnet = Carnet(null);
+    bibliotheque = Bibliotheque(_SansImage(), carnet)..charger([toxic]);
+    web = _FauxWeb();
+    // En ligne sans prévenir : chaque test lance la recherche lui-même.
+    final reglages = Reglages(carnet)..enLigne = true;
+    infos = InfosEnLigne(bibliotheque, carnet, reglages, web, dossierImages: () async => dossier.path);
+  });
+
+  tearDown(() async {
+    infos.dispose();
+    await dossier.delete(recursive: true);
+  });
+
+  void verifier() {
+    final m = bibliotheque.morceaux.single;
+    expect(m.titre, 'Toxic (Extended Version)');
+    expect(m.artiste, 'Britney Spears');
+    expect(m.album, 'In the Zone');
+    expect(m.pochette, isNotNull);
+    expect(File(m.pochette!).existsSync(), isTrue);
+  }
+
+  test('une version longue reçoit la pochette de son album', () async {
+    await infos.lancer();
+    verifier();
+  });
+
+  test('MusicBrainz occupé : la pochette arrive dès qu’il répond', () async {
+    web.musicBrainzOccupe = true;
+    await infos.lancer();
+    final attente = bibliotheque.morceaux.single;
+    expect((attente.artiste, attente.album), ('Britney Spears', 'Greatest Hits: My Prerogative'));
+    expect(attente.pochette, isNull);
+    expect(infos.horsLigne, isTrue);
+
+    // Toujours occupé : rien n'est abandonné.
+    infos.oublierPannes();
+    await infos.lancer();
+    expect(bibliotheque.morceaux.single.pochette, isNull);
+
+    web.musicBrainzOccupe = false;
+    infos.oublierPannes();
+    await infos.lancer();
+    verifier();
+    expect(infos.horsLigne, isFalse);
+  });
+
+  test('un morceau reconnu sans pochette par une version précédente est repris', () async {
+    await carnet.noterInfos(
+      toxic.cle,
+      const InfosMorceau(
+        origine: OrigineInfos.web,
+        titre: 'Toxic (Extended Version)',
+        artiste: 'Britney Spears',
+        album: 'Greatest Hits: My Prerogative',
+      ),
+    );
+    await infos.lancer();
+    verifier();
+  });
+
+  test("les infos saisies à la main ne changent pas, seule l'image s'ajoute", () async {
+    await carnet.noterInfos(
+      toxic.cle,
+      const InfosMorceau(
+        origine: OrigineInfos.manuel,
+        titre: 'Toxic',
+        artiste: 'Britney Spears',
+        album: 'Mon album',
+      ),
+    );
+    await infos.lancer();
+    final m = bibliotheque.morceaux.single;
+    expect((m.titre, m.album), ('Toxic', 'Mon album'));
+    expect(m.pochette, isNotNull);
+  });
+
+  test("l'album affiché passe d'abord, puis les albums d'origine", () {
+    const c = Candidat(
+      titre: 't',
+      artiste: 'a',
+      editions: [
+        Edition(album: 'Origine', groupe: 'o'),
+        Edition(album: 'Origine, réédition', groupe: 'o'),
+        Edition(album: 'Single', groupe: 's', rang: 1),
+        Edition(album: 'Tubes', groupe: 't', rang: 2),
+      ],
+    );
+    expect(editionsAEssayer([c], 'tubes').map((e) => e.groupe), ['t', 'o', 's']);
+    expect(editionsAEssayer([c], null).map((e) => e.groupe), ['o', 's', 't']);
+  });
+}
