@@ -113,13 +113,14 @@ class InfosEnLigne extends ChangeNotifier {
     }
     if (_carnet.infos.containsKey(m.cle)) return;
     // Le nom du fichier contenait autre chose que le titre : on le remplace.
-    final titreSale = simplifier(m.titre) != simplifier(c.titre);
+    final titre = titreFinal(c, m.titre);
+    final titreSale = simplifier(m.titre) != simplifier(titre);
     final mauvaisArtiste = artiste == null || ressemblanceArtistes(artiste, c.artiste) < .85;
     await _carnet.noterInfos(
       m.cle,
       InfosMorceau(
         origine: OrigineInfos.web,
-        titre: titreSale ? c.titre : null,
+        titre: titreSale ? titre : null,
         artiste: mauvaisArtiste ? c.artiste : null,
         album: sansAlbum ? c.album : null,
         annee: m.annee == 0 ? c.annee : null,
@@ -168,7 +169,7 @@ class InfosEnLigne extends ChangeNotifier {
 
   /// La recherche a progressé : on redonne leur chance aux morceaux non trouvés avant.
   Future<void> _oublierAnciensEchecs() async {
-    const version = 2;
+    const version = 3;
     if (_carnet.lireEtat('versionRecherche') == version) return;
     final echecs = [
       for (final MapEntry(:key, :value) in _carnet.infos.entries)
@@ -189,15 +190,15 @@ class InfosEnLigne extends ChangeNotifier {
     final candidats = <Candidat>[];
     final faites = <String>{};
     var complet = true;
-    List<Note> notes() => classer(candidats, titre, artiste, duree);
+    List<Note> notes({bool fini = false}) => classer(candidats, titre, artiste, duree, complet: fini && complet);
     bool trouve() => notes().firstOrNull?.sur ?? false;
     String repere(Hypothese h) => simplifier('${h.titre} | ${h.artiste ?? ''}');
 
     final pistes = hypotheses(titre, artiste);
     try {
-      for (final h in pistes.take(4)) {
+      for (final h in pistes.take(6)) {
         faites.add(repere(h));
-        candidats.addAll(await _musicBrainz(h));
+        candidats.addAll(await _musicBrainz(h, duree));
         if (trouve()) return (notes: notes(), complet: true);
       }
     } on HorsLigne {
@@ -224,10 +225,10 @@ class InfosEnLigne extends ChangeNotifier {
         complet = false;
       }
     }
-    return (notes: notes(), complet: complet);
+    return (notes: notes(fini: true), complet: complet);
   }
 
-  Future<List<Candidat>> _musicBrainz(Hypothese h) async {
+  Future<List<Candidat>> _musicBrainz(Hypothese h, [Duration duree = Duration.zero]) async {
     if (DateTime.now().isBefore(_musicBrainzEnPanne)) throw const HorsLigne();
     // Une requête par seconde au plus.
     final attente = _derniereRequete.add(const Duration(milliseconds: 1100)).difference(DateTime.now());
@@ -241,7 +242,11 @@ class InfosEnLigne extends ChangeNotifier {
       json = await _web.json(Uri.https('musicbrainz.org', '/ws/2/recording', {
       'query': [
         champ('recording', h.titre),
-        if (h.artiste case final a?) champ('artist', a),
+        if (h.artiste case final a?)
+          champ('artist', a)
+        // Un titre seul : la durée évite d'être noyé sous les homonymes.
+        else if (duree > Duration.zero)
+          'dur:[${duree.inMilliseconds - 4000} TO ${duree.inMilliseconds + 4000}]',
       ].join(' AND '),
       'fmt': 'json',
       'limit': '40',

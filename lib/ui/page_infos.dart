@@ -74,7 +74,7 @@ class _PageInfosState extends State<PageInfos> {
 
   Future<void> _choisir(Candidat c) async {
     setState(() {
-      _titre.text = c.titre;
+      _titre.text = titreFinal(c, widget.morceau.titre);
       _artiste.text = c.artiste;
       _album.text = c.album ?? '';
       _annee.text = _nombre(c.annee ?? 0);

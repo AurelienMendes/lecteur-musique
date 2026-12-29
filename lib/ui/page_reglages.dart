@@ -11,7 +11,7 @@ import 'page_son.dart';
 import 'pochette.dart';
 import 'services.dart';
 
-List<Morceau> _aVerifier(Bibliotheque b, Carnet carnet) =>
+List<Morceau> morceauxAVerifier(Bibliotheque b, Carnet carnet) =>
     b.morceaux.where((m) => carnet.infos[m.cle]?.origine == OrigineInfos.aVerifier).toList();
 
 /// Morceaux pour lesquels le web a plusieurs réponses.
@@ -26,7 +26,7 @@ class PageAVerifier extends StatelessWidget {
       body: ListenableBuilder(
         listenable: b,
         builder: (context, _) {
-          final liste = _aVerifier(b, carnet);
+          final liste = morceauxAVerifier(b, carnet);
           if (liste.isEmpty) return const Vide('Tout est vérifié.');
           return ListView.builder(
             itemCount: liste.length,
@@ -136,7 +136,7 @@ class PageReglages extends StatelessWidget {
             value: reglages.enLigne ?? false,
             onChanged: (v) => reglages.changer(() => reglages.enLigne = v),
           ),
-          if (_aVerifier(b, carnet) case final liste when liste.isNotEmpty)
+          if (morceauxAVerifier(b, carnet) case final liste when liste.isNotEmpty)
             ListTile(
               leading: const Icon(Icons.rule),
               title: const Text('Infos à vérifier'),

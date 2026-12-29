@@ -49,6 +49,17 @@ const _bruit = r'official|officiel\w*|lyrics?|paroles|audio|vid[eé]o\w*|clip|vi
     r'radio edit|album version|single version|original (?:mix|version)|version originale|'
     r'ost|bande originale|prod\.?(?: by)?|vostfr|sous-titr\w*|with|avec';
 
+// Provenance : « (From the Movie GOAT) », « [Moustache Records] ».
+final _provenance = RegExp(
+  r'^\s*(?:from (?:the|["“«\u2018\u0027])|music from|theme from|extrait[es]* d|tir[ée]*s? d|bof? d)|'
+  r'\b(?:soundtrack|motion picture|records?|recordings|label)\b',
+  caseSensitive: false,
+);
+
+/// Version allongée : même morceau, autre durée.
+final _allonge = RegExp(r'\s*[(\[]?\b((?:original )?extended(?: (?:version|mix|edit|club mix))?|version longue|12["”]? (?:mix|version))\b[)\]]?',
+    caseSensitive: false);
+
 final _parentheses = RegExp(r'\s*[(\[{]([^()\[\]{}]*)[)\]}]');
 final _motBruit = RegExp('(?<![\\p{L}\\p{N}])(?:$_bruit)(?![\\p{L}\\p{N}])', caseSensitive: false, unicode: true);
 final _invites = RegExp(r'(?<![\p{L}\p{N}])(?:feat|ft|featuring)(?:\.|\s)', caseSensitive: false, unicode: true);
@@ -74,7 +85,8 @@ final _versions = {
 };
 
 Set<String> _versionsDe(String s) {
-  final t = simplifier(s).replaceAll('original mix', '').replaceAll('radio mix', '');
+  final t = simplifier(s).
+      .replaceAll(RegExp(r'\b(original|radio|extended|extended club|12) mix\b'), '');
   return {
     for (final MapEntry(:key, :value) in _versions.entries)
       if (value.hasMatch(t)) key,
@@ -91,7 +103,10 @@ String nettoyerTitre(String brut) {
   t = t.replaceAllMapped(_parentheses, (m) {
     final dedans = '${m[1]} ';
     final garder = _versionsDe(dedans).isNotEmpty ||
-        !(_motBruit.hasMatch(dedans) || _invites.hasMatch(dedans) || RegExp(r'^\s*(\d{4})?\s*$').hasMatch(dedans));
+        !(m[0]!.trimLeft().startsWith('[') ||
+            _provenance.hasMatch(dedans) ||
+            _motBruit.hasMatch(dedans) ||
+            _invites.hasMatch(dedans) || RegExp(r'^\s*(\d{4})?\s*$').hasMatch(dedans));
     return garder ? m[0]! : ' ';
   });
   t = _sansInvites(t);
@@ -133,14 +148,19 @@ List<Hypothese> hypotheses(String titreBrut, String? artisteBrut) {
   final morceaux = base.split(_separateur).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
   final liste = <Hypothese>[];
-  void ajouter(String titre, String? a) {
-    final t = nettoyerTitre(titre);
+  void ajouter(String titre, String? a, {bool entier = true}) {
+    final t = entier ? nettoyerTitre(titre) : titre.trim();
     if (simplifier(t).isEmpty) return;
     final h = (titre: t, artiste: a == null || simplifier(a).isEmpty ? null : nettoyerArtiste(a));
     if (!liste.any((x) =>
         simplifier(x.titre) == simplifier(h.titre) &&
         simplifier(x.artiste ?? '') == simplifier(h.artiste ?? ''))) {
       liste.add(h);
+    }
+    // Tout de suite après, la même lecture sans « (Extended Version) » ni parenthèses.
+    if (entier) {
+      final nu = t.replaceAll(_allonge, ' ').replaceAll(_parentheses, ' ').replaceAll(RegExp(r'\s+'), ' ');
+      if (nu != t) ajouter(nu, a, entier: false);
     }
   }
 
@@ -156,16 +176,19 @@ List<Hypothese> hypotheses(String titreBrut, String? artisteBrut) {
   }
   if (morceaux.length >= 2) {
     ajouter(morceaux[1], morceaux[0]);
-    ajouter(morceaux[0], morceaux[1]);
+    // « Cuisse la - Wipitipiti - Les Aiglons » : le titre, son sous-titre, l'artiste.
+    ajouter(morceaux[0], morceaux.last);
+    if (morceaux.length > 2) {
+      ajouter(morceaux[morceaux.length - 2], morceaux.last);
+      ajouter(morceaux[0], morceaux[1]);
+      ajouter(morceaux.last, morceaux[0]);
+    }
   }
   if (artiste != null) ajouter(base, artiste);
   // « Zoe_Lune-Matin_clair » : un seul tiret, sans espaces.
   final colle = base.split('-');
   if (artiste == null && morceaux.length == 1 && colle.length == 2) ajouter(colle[1], colle[0]);
   if (liste.isEmpty || artiste == null) ajouter(base, null);
-  for (final h in [...liste]) {
-    ajouter(h.titre.replaceAll(_parentheses, ' ').trim(), h.artiste);
-  }
   return liste;
 }
 
@@ -219,10 +242,14 @@ class Note {
 Note noter(Candidat c, String titreBrut, String? artisteBrut, Duration duree) {
   final titre = nettoyerTitre(c.titre);
   var (meilleurTitre, meilleurArtiste) = (0.0, 0.0);
-  for (final h in hypotheses(titreBrut, artisteBrut)) {
+  var rangLecture = 0;
+  for (final (i, h) in hypotheses(titreBrut, artisteBrut).indexed) {
     final t = max(ressemblance(titre, h.titre), ressemblance(c.titre, h.titre));
     final a = h.artiste == null ? 0.0 : ressemblanceArtistes(c.artiste, h.artiste!);
-    if (t * .6 + a * .4 > meilleurTitre * .6 + meilleurArtiste * .4) (meilleurTitre, meilleurArtiste) = (t, a);
+    if (t * .6 + a * .4 > meilleurTitre * .6 + meilleurArtiste * .4) {
+      (meilleurTitre, meilleurArtiste) = (t, a);
+      rangLecture = i;
+    }
   }
   // « matin clair zoe lune » : tout y est, sans ordre ni séparateur.
   final dispo = _mots('${nettoyerTitre(titreBrut)} ${artisteBrut ?? ''}');
@@ -243,11 +270,12 @@ Note noter(Candidat c, String titreBrut, String? artisteBrut, Duration duree) {
     <= 3 => 1.0,
     <= 10 => .9,
     <= 30 => .6,
-    _ => .0,
+    // Une version allongée n'a jamais la durée de l'original.
+    _ => _allonge.hasMatch(titreBrut) ? .6 : .0,
   };
   final memeVersion = _versionsDe('$titreBrut ').difference(_versionsDe(c.titre)).isEmpty &&
       _versionsDe(c.titre).difference(_versionsDe(titreBrut)).isEmpty;
-  final valeur = meilleurTitre * .5 + meilleurArtiste * .3 + temps * .2 - (memeVersion ? 0 : .3);
+  final valeur = meilleurTitre * .5 + meilleurArtiste * .3 + temps * .2 - (memeVersion ? 0 : .3) - min(rangLecture, 9) * .003;
   final parfait = meilleurTitre == 1 && meilleurArtiste == 1;
   return Note(
     c,
@@ -255,23 +283,60 @@ Note noter(Candidat c, String titreBrut, String? artisteBrut, Duration duree) {
     sur: memeVersion &&
         meilleurTitre >= .85 &&
         meilleurArtiste >= .85 &&
-        (temps >= .9 || (parfait && temps >= .6)),
+        // Titre et artiste exacts : la durée ne dit plus que l'édition.
+        (temps >= .9 || parfait),
   );
 }
 
+/// Titre à afficher : celui de la base, avec la mention « (Extended Version) » du fichier.
+String titreFinal(Candidat c, String titreBrut) {
+  final m = _allonge.firstMatch(nettoyerTitre(titreBrut));
+  return m == null || _allonge.hasMatch(c.titre) ? c.titre : '${c.titre} (${m[1]})';
+}
+
 /// Les candidats plausibles, le meilleur en premier, sans doublons.
-List<Note> classer(List<Candidat> candidats, String titreBrut, String? artisteBrut, Duration duree) {
-  final notes = [
+///
+/// Sans artiste, un titre seul ne prouve rien. Mais avec [complet] (toutes les sources ont
+/// répondu), si tous les morceaux de ce nom et de cette durée sont du même artiste, c'est lui.
+List<Note> classer(
+  List<Candidat> candidats,
+  String titreBrut,
+  String? artisteBrut,
+  Duration duree, {
+  bool complet = false,
+}) {
+  var notes = [
     for (final c in candidats) noter(c, titreBrut, artisteBrut, duree),
   ].where((n) => n.valeur >= .35).toList();
+  final pistes = hypotheses(titreBrut, artisteBrut);
+  if (complet && duree > Duration.zero && pistes.every((h) => h.artiste == null) && _mots(pistes.first.titre).length > 1) {
+    bool jumeau(Note n) {
+      final d = n.candidat.duree;
+      return d != null &&
+          (d - duree).inSeconds.abs() <= 3 &&
+          _versionsDe(n.candidat.titre).isEmpty &&
+          ressemblance(nettoyerTitre(n.candidat.titre), pistes.first.titre) == 1;
+    }
+
+    final jumeaux = notes.where(jumeau).toList();
+    if (jumeaux.length >= 3 &&
+        jumeaux.every((n) => ressemblanceArtistes(n.candidat.artiste, jumeaux.first.candidat.artiste) >= .85)) {
+      notes = [for (final n in notes) jumeau(n) ? Note(n.candidat, n.valeur, sur: true) : n];
+    }
+  }
   // À note égale : une pochette, un album, et l'album le plus souvent cité.
   final citations = <String, int>{};
   for (final n in notes.where((n) => n.sur && n.candidat.album != null)) {
     final a = simplifier(n.candidat.album!);
     citations[a] = (citations[a] ?? 0) + 1;
   }
+  // « SORRY ANGEL » et « Gainsbourg, Serge » passent après les formes habituelles.
+  double defaut(Candidat c) =>
+      (c.titre.length > 3 && c.titre == c.titre.toUpperCase() ? .02 : 0) +
+      (RegExp(r'^[^\s,]+, [^\s,]+\$').hasMatch(c.artiste) ? .02 : 0);
   double rang(Note n) =>
-      n.valeur + (n.sur ? 1 : 0) + (n.candidat.sortie == null ? 0 : .02) + (n.candidat.album == null ? 0 : .01) +
+      n.valeur -
+      defaut(n.candidat) + (n.sur ? 1 : 0) + (n.candidat.sortie == null ? 0 : .02) + (n.candidat.album == null ? 0 : .01) +
       min(citations[simplifier(n.candidat.album ?? '')] ?? 0, 9) * .001;
   notes.sort((a, b) => rang(b).compareTo(rang(a)));
   final vus = <String>{};
@@ -324,7 +389,7 @@ Candidat _candidat(Map<String, dynamic> r) {
 /// Les questions à poser à LRCLIB : par champs d'abord, car sa recherche libre fait
 /// passer les remix avant l'original.
 List<Uri> questionsLrclib(List<Hypothese> pistes) => [
-      for (final h in pistes.take(3))
+      for (final h in pistes.take(6))
         if (h.artiste case final a?)
           Uri.https('lrclib.net', '/api/search', {'track_name': simplifier(h.titre), 'artist_name': simplifier(a)}),
       for (final h in pistes.take(1))

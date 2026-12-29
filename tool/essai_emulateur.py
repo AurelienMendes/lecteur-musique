@@ -24,6 +24,8 @@ MORCEAUX = [
     ("Download", "prise_studio.mp3", None, None, None, None, 95, None, None),
     # Vrai titre et vraie durée (le son, lui, est un simple bip) : essaie la recherche en ligne.
     ("Download", "Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers.mp3", None, None, None, None, 369, None, None),
+    ("Download", "CUISSE LA  -  WIPITIPITI  - Les Aiglons.mp3", None, None, None, None, 444, None, None),
+    ("Download", "John Noseda - Climax [Moustache Records].mp3", None, None, None, None, 344, None, None),
     ("Download", "zebre.ogg", "Zèbre", "Oscar Lune", "Savane", 1, 150, None, None),
 ]
 
@@ -205,7 +207,13 @@ shell("wm dismiss-keyguard")
 shell(f"am start -W -n {PAQUET}/.MainActivity")
 time.sleep(3)
 toucher("Compléter")
-verifier(trouver("Get Lucky\nDaft Punk", 150), "un titre mal rangé est reconnu en ligne")
+verifier(trouver("Climax\nJohn Noseda", 180), "un titre avec son label est reconnu en ligne")
+verifier(trouver("Cuisse la\nLes Aiglons", 60), "un nom en trois parties est reconnu en ligne")
+shell("input swipe 500 1500 500 900 300")
+time.sleep(1)
+verifier(trouver("Get Lucky\nDaft Punk", 60), "un titre mal rangé est reconnu en ligne")
+shell("input swipe 500 900 500 1900 200")
+time.sleep(1)
 capture("07b-infos-en-ligne")
 print(shell("logcat -d -s flutter | grep 'Web :' | tail -12"))
 shell("cmd connectivity airplane-mode enable")

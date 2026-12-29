@@ -2,6 +2,14 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.4.0
+
+- Titres mieux reconnus : provenance (« From the Movie… »), label (« [… Records] »), « Extended
+  Version », noms en trois parties, tout en majuscules.
+- Un titre sans artiste est complété quand tous les morceaux de ce nom et de cette durée sont du
+  même artiste.
+- La bibliothèque signale les titres à vérifier ; on touche la ligne pour choisir la bonne réponse.
+
 ## 0.3.0
 
 - Retirer un morceau de la bibliothèque, depuis son menu ou une sélection. Il ne revient pas au scan

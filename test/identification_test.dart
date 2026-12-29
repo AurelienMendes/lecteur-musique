@@ -24,6 +24,8 @@ void main() {
       "(I Can't Get No) Satisfaction": "(I Can't Get No) Satisfaction",
       'Matin clair (Live)': 'Matin clair (Live)',
       'Matin clair (Max Remix)': 'Matin clair (Max Remix)',
+      'Matin clair [Zoé Records]': 'Matin clair',
+      'Matin clair (From Now On)': 'Matin clair (From Now On)',
       'Left Behind': 'Left Behind',
       'Video Games': 'Video Games',
       'New York': 'New York',
@@ -80,12 +82,56 @@ void main() {
     // Un clip avec une longue intro.
     sur('Zoé Lune - Matin clair [Clip officiel]', null, c('Matin clair', 'Zoé Lune', ecart: -22), attendu: true);
 
-    sur('Zoé Lune - Matin clair', null, c('Matin clair', 'Zoé Lune', ecart: 90), attendu: false);
+    // Titre et artiste exacts, autre édition.
+    sur('Zoé Lune - Matin clair', null, c('Matin clair', 'Zoé Lune', ecart: 90), attendu: true);
+    sur('Matin claire', 'Zoe Lune', c('Matin clair', 'Zoé Lune', ecart: 90), attendu: false);
     sur('Zoé Lune - Matin clair', null, c('Matin clair (Live)', 'Zoé Lune'), attendu: false);
     sur('Zoé Lune - Matin clair (Max Remix)', null, c('Matin clair', 'Zoé Lune'), attendu: false);
     sur('Zoé Lune - Matin clair', null, c('Matin clair', 'Paul Roc'), attendu: false);
     sur('Zoé Lune - Matin clair', null, c('Soir gris', 'Zoé Lune'), attendu: false);
     sur('Matin clair', null, c('Matin clair', 'Zoé Lune'), attendu: false);
+  });
+
+  group('cas signalés par des utilisateurs', () {
+    void cas(String brut, String? artiste, Candidat attendu, {String? titre}) {
+      test('$brut / $artiste', () {
+        final n = noter(attendu, brut, artiste, duree);
+        expect(n.sur, isTrue, reason: 'note ${n.valeur}');
+        expect(titreFinal(attendu, brut), titre ?? attendu.titre);
+        // La bonne question est posée parmi les premières.
+        final pistes = hypotheses(brut, artiste).take(6).map((h) => (simplifier(h.titre), simplifier(h.artiste ?? '')));
+        expect(pistes, contains((simplifier(attendu.titre), simplifier(attendu.artiste))));
+      });
+    }
+
+    cas('Alley Oop (From the Movie GOAT)', 'Chris Patrick', c('Alley Oop', 'Chris Patrick'));
+    cas('Chris Patrick - Alley Oop (From The Movie "GOAT")', null, c('Alley Oop', 'Chris Patrick'));
+    cas('Britney Spears - Toxic (Extended Version)', null, c('Toxic', 'Britney Spears', ecart: 120),
+        titre: 'Toxic (Extended Version)');
+    cas('CUISSE LA  -  WIPITIPITI  - Les Aiglons', null, c('Cuisse la', 'Les Aiglons', ecart: 60));
+    cas('John Noseda - Climax [Moustache Records]', null, c('Climax', 'John Noseda'));
+
+    Candidat angel(String artiste, int secondes, [String titre = 'Sorry Angel']) =>
+        Candidat(titre: titre, artiste: artiste, album: 'Love on the Beat', duree: Duration(seconds: secondes));
+    const quatreMinutes = Duration(seconds: 238);
+    final reponses = [
+      angel('Gainsbourg, Serge', 238),
+      angel('SERGE GAINSBOURG', 238, 'SORRY ANGEL'),
+      angel('Serge Gainsbourg', 237),
+      angel('Serge Gainsbourg', 312),
+      angel('Jane Birkin', 253),
+    ];
+
+    test('Sorry Angel, sans artiste : tous ceux de cette durée sont de Gainsbourg', () {
+      final n = classer(reponses, 'Sorry Angel', null, quatreMinutes, complet: true).first;
+      expect((n.sur, n.candidat.titre, n.candidat.artiste), (true, 'Sorry Angel', 'Serge Gainsbourg'));
+    });
+
+    test("sans artiste, on demande si un autre artiste a la même durée ou s'il manque une source", () {
+      final doute = [...reponses, angel('Paul Roc', 239)];
+      expect(classer(doute, 'Sorry Angel', null, quatreMinutes, complet: true).any((n) => n.sur), isFalse);
+      expect(classer(reponses, 'Sorry Angel', null, quatreMinutes).any((n) => n.sur), isFalse);
+    });
   });
 
   test('le classement met la réponse sûre et illustrée en tête, sans doublons', () {

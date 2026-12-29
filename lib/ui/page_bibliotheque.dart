@@ -113,10 +113,10 @@ class _EnLigne extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Services(:reglages, :infos) = Services.de(context);
+    final Services(:reglages, :infos, :bibliotheque, :carnet) = Services.de(context);
     final theme = Theme.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([reglages, infos]),
+      listenable: Listenable.merge([reglages, infos, bibliotheque]),
       builder: (context, _) {
         if (reglages.enLigne == null) {
           return ColoredBox(
@@ -144,7 +144,17 @@ class _EnLigne extends StatelessWidget {
             ),
           );
         }
-        if (infos.restants == 0) return const SizedBox.shrink();
+        if (infos.restants == 0) {
+          final n = morceauxAVerifier(bibliotheque, carnet).length;
+          if (n == 0) return const SizedBox.shrink();
+          return ListTile(
+            leading: const Icon(Icons.rule),
+            title: Text('${compter(n, 'titre')} à vérifier'),
+            subtitle: const Text('Plusieurs réponses possibles : choisissez la bonne'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => ouvrir(context, const PageAVerifier()),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text('Recherche des infos en ligne : encore ${compter(infos.restants, 'titre')}',
