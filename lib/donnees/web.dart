@@ -15,7 +15,7 @@ class _Sature implements Exception {
 
 /// Requêtes vers les bases ouvertes. Elles demandent de dire qui on est.
 class Web {
-  static const _qui = 'Sillon/0.2 ( https://github.com/AurelienMendes/lecteur-musique )';
+  static const _qui = 'Sillon/0.3 ( https://github.com/AurelienMendes/lecteur-musique )';
 
   final _client = HttpClient()
     ..userAgent = _qui

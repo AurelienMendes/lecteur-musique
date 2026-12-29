@@ -23,7 +23,7 @@ MORCEAUX = [
     ("Music/Minuit", "taxi.m4a", "Dernier taxi", "Clara Vence", "Minuit dix", 2, 170, "0x7a1f4b", "0xffa45c"),
     ("Download", "prise_studio.mp3", None, None, None, None, 95, None, None),
     # Vrai titre et vraie durée (le son, lui, est un simple bip) : essaie la recherche en ligne.
-    ("Download", "Daft Punk - Get Lucky.mp3", None, None, None, None, 369, None, None),
+    ("Download", "Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers.mp3", None, None, None, None, 369, None, None),
     ("Download", "zebre.ogg", "Zèbre", "Oscar Lune", "Savane", 1, 150, None, None),
 ]
 
@@ -201,14 +201,12 @@ verifier(joue(), "la musique continue écran éteint")
 shell("input keyevent WAKEUP")
 shell("wm dismiss-keyguard")
 
-# Recherche en ligne : dépend de MusicBrainz, donc un échec n'arrête pas la publication.
+# Recherche en ligne, avec un titre mal rangé. LRCLIB suffit si MusicBrainz est occupé.
 shell(f"am start -W -n {PAQUET}/.MainActivity")
 time.sleep(3)
 toucher("Compléter")
-time.sleep(25)
+verifier(trouver("Get Lucky\nDaft Punk", 150), "un titre mal rangé est reconnu en ligne")
 capture("07b-infos-en-ligne")
-print("Infos en ligne :", "OK" if trouver("Get Lucky\nDaft Punk", 60) else "rien trouvé", flush=True)
-capture("07c-infos-en-ligne")
 print(shell("logcat -d -s flutter | grep 'Web :' | tail -12"))
 shell("cmd connectivity airplane-mode enable")
 tache = re.search(rf"taskId=(\d+)[^\n]*{re.escape(PAQUET)}", shell("am stack list"))
@@ -258,6 +256,15 @@ time.sleep(2)
 verifier(not joue(), "pause")
 garde = titre()
 
+shell("input keyevent BACK")
+time.sleep(1)
+toucher("Options pour Dernier taxi")
+capture("10d-menu")
+toucher("Retirer de la bibliothèque")
+time.sleep(1)
+capture("10e-retire")
+verifier(not trouver("Options pour Dernier taxi", 3), "morceau retiré de la bibliothèque")
+
 # Mort complète de l'appli, puis reprise au même morceau.
 shell(f"am force-stop {PAQUET}")
 shell("mkdir -p /sdcard/Music/Ailleurs && mv '/sdcard/Music/Marée haute' /sdcard/Music/Ailleurs/")
@@ -266,6 +273,7 @@ time.sleep(3)
 shell(f"am start -W -n {PAQUET}/.MainActivity")
 time.sleep(8)
 verifier(trouver("Morceau suivant"), "file retrouvée après un arrêt complet et un dossier déplacé")
+verifier(not trouver("Options pour Dernier taxi", 3), "le morceau retiré ne revient pas après un nouveau scan")
 toucher("Playlists")
 capture("11-playlists")
 toucher("Favoris")
@@ -281,7 +289,7 @@ verifier(trouver("Playlist vide"), "playlist créée")
 shell("input keyevent BACK")
 time.sleep(1)
 toucher("Bibliothèque")
-toucher("Options pour Dernier taxi")
+toucher("Options pour Écume")
 toucher("Ajouter à une playlist")
 toucher("Route")
 time.sleep(1)

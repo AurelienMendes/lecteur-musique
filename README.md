@@ -8,7 +8,7 @@ Lecteur de musique locale pour Android, sans pub, en Flutter. Android 10 minimum
 lib/
 ├── modeles.dart        morceau, playlist, tri, recherche
 ├── donnees/            android (canal natif), bibliotheque, carnet (SQLite), reglages,
-│                       infos_en_ligne (MusicBrainz), paroles (LRC, LRCLIB), bilan
+│                       infos_en_ligne et identification (MusicBrainz, LRCLIB), paroles (LRC, LRCLIB), bilan
 ├── lecture/            lecteur (file, notification, effets, Android Auto), ordre
 └── ui/                 écrans
 packages/sillon_android/  code Kotlin : fichiers audio, effets, widget, partage

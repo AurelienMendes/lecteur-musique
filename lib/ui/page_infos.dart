@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../donnees/infos_en_ligne.dart';
+import '../donnees/identification.dart';
 import '../donnees/web.dart';
 import '../modeles.dart';
 import 'actions.dart';
@@ -47,23 +47,23 @@ class _PageInfosState extends State<PageInfos> {
   Future<void> _chercher() async {
     final infos = Services.de(context).infos;
     final m = widget.morceau;
-    // Champs intacts : on nettoie le nom du fichier. Sinon on suit ce qui est écrit.
-    final (titre, artiste) = _titre.text == m.titre && _artiste.text.isEmpty
-        ? deviner(m)
-        : (_titre.text.trim(), _artiste.text.trim().isEmpty ? null : _artiste.text.trim());
     setState(() {
       _cherche = true;
       _message = null;
       _candidats = const [];
     });
     try {
-      var trouves = await infos.chercher(titre, artiste, m.duree);
-      // Autre version, durée différente : on élargit.
-      if (trouves.isEmpty) trouves = await infos.chercher(titre, artiste);
+      // Les champs peuvent être mal remplis : la recherche s'en accommode.
+      final (:notes, :complet) = await infos.identifier(_titre.text, _artiste.text, m.duree);
+      final trouves = [for (final n in notes.take(12)) n.candidat];
       if (!mounted) return;
       setState(() {
         _candidats = trouves;
-        if (trouves.isEmpty) _message = "Aucune réponse. Corrigez le titre ou l'artiste, puis relancez.";
+        if (trouves.isEmpty) {
+          _message = "Aucune réponse. Corrigez le titre ou l'artiste, puis relancez.";
+        } else if (!complet) {
+          _message = 'MusicBrainz est occupé : réponses sans pochette. Relancez plus tard pour en avoir plus.';
+        }
       });
     } on HorsLigne {
       if (mounted) setState(() => _message = 'Pas de réponse du serveur. Vérifiez la connexion.');

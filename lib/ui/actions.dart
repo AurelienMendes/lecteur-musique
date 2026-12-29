@@ -64,6 +64,7 @@ Future<void> menuMorceau(BuildContext context, Morceau m, {Playlist? playlist}) 
                 fait ? '« ${m.titre} » est la nouvelle sonnerie' : 'Donnez l’accord dans cet écran, puis recommencez',
               );
             }),
+            action(Icons.delete_outline, 'Retirer de la bibliothèque', () => retirerDeBibliotheque(context, [m])),
             if (playlist != null)
               action(Icons.remove_circle_outline, 'Retirer de « ${playlist.nom} »',
                   () => services.carnet.retirerDePlaylist(playlist, {m.cle})),
@@ -72,6 +73,24 @@ Future<void> menuMorceau(BuildContext context, Morceau m, {Playlist? playlist}) 
       );
     },
   );
+}
+
+/// Retire sans demander, mais avec de quoi revenir en arrière.
+Future<void> retirerDeBibliotheque(BuildContext context, List<Morceau> morceaux) async {
+  final Services(:carnet, :lecteur) = Services.de(context);
+  final messages = ScaffoldMessenger.of(context);
+  final cles = {for (final m in morceaux) m.cle};
+  await lecteur.oublier(cles);
+  await carnet.retirer(cles);
+  final quoi = morceaux.length == 1 ? '« ${morceaux.first.titre} » retiré' : '${morceaux.length} titres retirés';
+  messages
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('$quoi. Le fichier reste sur le téléphone.'),
+      duration: const Duration(seconds: 6),
+      persist: false,
+      action: SnackBarAction(label: 'Annuler', onPressed: () => carnet.remettre(cles)),
+    ));
 }
 
 void ouvrir(BuildContext context, Widget page) =>

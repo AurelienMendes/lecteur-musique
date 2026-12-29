@@ -36,6 +36,9 @@ class Bibliotheque extends ChangeNotifier {
   /// Dossiers masqués par l'utilisateur, avec leurs morceaux.
   List<Groupe> dossiersMasques = const [];
 
+  /// Morceaux retirés à la main, toujours présents sur le téléphone.
+  List<Morceau> retires = const [];
+
   Future<void> actualiser() async {
     try {
       if (!await android.autorise()) {
@@ -71,7 +74,9 @@ class Bibliotheque extends ChangeNotifier {
   /// Pose les infos ajoutées par-dessus celles des fichiers.
   void _completer() {
     _versionInfos = _carnet.versionInfos;
-    _tous = trier([for (final m in _bruts) m.avec(_carnet.infos[m.cle])], Tri.titre);
+    final complets = trier([for (final m in _bruts) m.avec(_carnet.infos[m.cle])], Tri.titre);
+    _tous = complets.where((m) => !_carnet.retires.contains(m.cle)).toList();
+    retires = complets.where((m) => _carnet.retires.contains(m.cle)).toList();
     _parCle = {for (final m in _tous) m.cle: m};
   }
 
@@ -91,7 +96,9 @@ class Bibliotheque extends ChangeNotifier {
   }
 
   /// Morceaux visibles tels que lus dans les fichiers, sans les infos ajoutées.
-  List<Morceau> get bruts => _bruts.where((m) => !_masques.contains(m.dossier)).toList();
+  List<Morceau> get bruts => _bruts
+      .where((m) => !_masques.contains(m.dossier) && !_carnet.retires.contains(m.cle))
+      .toList();
 
   Morceau? brut(String cle) => _bruts.where((m) => m.cle == cle).firstOrNull;
 

@@ -257,6 +257,13 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     _garderFile();
   }
 
+  /// Sort ces morceaux de la file, où qu'ils soient.
+  Future<void> oublier(Set<String> cles) async {
+    for (final e in [...file.value]) {
+      if (cles.contains(e.contenu.cle)) await retirer(e);
+    }
+  }
+
   Future<void> deplacer(int depart, int arrivee) async {
     if (depart == arrivee) return;
     final nouvelle = [...file.value];

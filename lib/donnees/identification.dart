@@ -1,0 +1,348 @@
+import 'dart:math';
+
+import '../modeles.dart';
+
+/// Reconnaître un morceau malgré un titre mal rangé, du genre
+/// « 03. Zoé Lune - Matin clair (Official Video) ft. Max [HD] ».
+
+/// Une réponse possible d'une base en ligne.
+class Candidat {
+  const Candidat({
+    required this.titre,
+    required this.artiste,
+    this.album,
+    this.sortie,
+    this.groupe,
+    this.annee,
+    this.piste,
+    this.duree,
+  });
+
+  final String titre;
+  final String artiste;
+  final String? album;
+
+  /// Identifiants MusicBrainz de l'édition et de l'album, pour la pochette.
+  final String? sortie;
+  final String? groupe;
+  final int? annee;
+  final int? piste;
+  final Duration? duree;
+}
+
+/// Ce que le nom du morceau veut peut-être dire.
+typedef Hypothese = ({String titre, String? artiste});
+
+/// Minuscules sans accents ni ponctuation.
+String simplifier(String s) => normaliser(s)
+    .replaceAll(RegExp("['`´]"), '')
+    .replaceAll('&', ' and ')
+    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+    .trim();
+
+Set<String> _mots(String s) => simplifier(s).split(' ').where((m) => m.isNotEmpty).toSet();
+
+// Mentions qui ne font pas partie du titre.
+const _bruit = r'official|officiel\w*|lyrics?|paroles|audio|vid[eé]o\w*|clip|visuali[sz]er|'
+    r'hd|hq|4k|8k|uhd|1080p|720p|\d{2,3} ?kbps|mp3|flac|'
+    r'remaster(?:ed|is[eé]e?)?|explicit|clean|full song|free download|nouveaut[eé]|new|ncs(?: release)?|'
+    r'radio edit|album version|single version|original (?:mix|version)|version originale|'
+    r'ost|bande originale|prod\.?(?: by)?|vostfr|sous-titr\w*|with|avec';
+
+final _parentheses = RegExp(r'\s*[(\[{]([^()\[\]{}]*)[)\]}]');
+final _motBruit = RegExp('(?<![\\p{L}\\p{N}])(?:$_bruit)(?![\\p{L}\\p{N}])', caseSensitive: false, unicode: true);
+final _invites = RegExp(r'(?<![\p{L}\p{N}])(?:feat|ft|featuring)(?:\.|\s)', caseSensitive: false, unicode: true);
+final _finBruit = RegExp(
+  r'[\s\-–—|:,]+(?:'
+  r'(?:the )?official(?: (?:music|lyrics?|hd|4k))*(?: (?:video|audio|clip|visuali[sz]er))?|'
+  r'(?:music|lyrics?) video|clip(?: vid[eé]o)? officiel|vid[eé]o officielle|audio officiel|'
+  r'lyrics?|paroles|with lyrics|hd|hq|4k|\d{2,3} ?kbps|'
+  r'(?:\d{4} )?(?:digital )?remaster(?:ed)?(?: (?:version|\d{4}))?|radio edit|(?:album|single) version'
+  r')\s*$',
+  caseSensitive: false,
+);
+final _separateur = RegExp(r'\s+[-–—‐~]+\s+|\s*[|]\s*|\s+//\s+');
+
+/// Versions différentes de l'original : à ne pas confondre avec lui.
+final _versions = {
+  'remix': RegExp(r'\b(remix|rmx|mix|bootleg|mashup)\b'),
+  'live': RegExp(r'\b(live|concert)\b|\ben direct\b'),
+  'acoustique': RegExp(r'\b(acoustic|acoustique|unplugged)\b'),
+  'instrumental': RegExp(r'\b(instrumental|karaoke)\b'),
+  'reprise': RegExp(r'\b(cover|reprise)\b'),
+  'vitesse': RegExp(r'\b(sped up|slowed|nightcore|reverb)\b'),
+};
+
+Set<String> _versionsDe(String s) {
+  final t = simplifier(s).replaceAll('original mix', '').replaceAll('radio mix', '');
+  return {
+    for (final MapEntry(:key, :value) in _versions.entries)
+      if (value.hasMatch(t)) key,
+  };
+}
+
+/// Retire du titre tout ce qui n'en est pas : extension, numéro, mentions vidéo,
+/// qualité, invités. Garde « (I Can't Get No) » et « (Live) ».
+String nettoyerTitre(String brut) {
+  var t = brut.replaceFirst(RegExp(r'\.(mp3|m4a|flac|ogg|opus|wav|aac|webm|mp4)$', caseSensitive: false), '');
+  t = t.replaceAll('_', ' ');
+  // Identifiant YouTube laissé par les convertisseurs : 11 signes mêlant les genres.
+  t = t.replaceFirst(RegExp(r'\s*[\[(](?=[^\])]*[\d_-])(?=[^\])]*[A-Z])[\w-]{11}[\])]\s*$'), '');
+  t = t.replaceAllMapped(_parentheses, (m) {
+    final dedans = '${m[1]} ';
+    final garder = _versionsDe(dedans).isNotEmpty ||
+        !(_motBruit.hasMatch(dedans) || _invites.hasMatch(dedans) || RegExp(r'^\s*(\d{4})?\s*$').hasMatch(dedans));
+    return garder ? m[0]! : ' ';
+  });
+  t = _sansInvites(t);
+  // Plusieurs mentions peuvent se suivre : « … Official Video HD ».
+  for (var i = 0; i < 4; i++) {
+    final court = t.replaceFirst(_finBruit, '');
+    if (court.trim().isEmpty || court == t) break;
+    t = court;
+  }
+  t = t.replaceAll(RegExp(r'["“”«»]'), ' ').replaceAll(RegExp(r'\s+'), ' ');
+  t = t.replaceAll(RegExp(r'^[\s\-–—|,.:]+|[\s\-–—|,:]+$'), '');
+  return t.isEmpty ? brut.trim() : t;
+}
+
+/// « Zoé ft. Max - Matin » donne « Zoé - Matin » ; en fin de titre, tout part.
+String _sansInvites(String t) {
+  final m = _invites.firstMatch(t);
+  if (m == null || m.start == 0) return t;
+  final suite = t.substring(m.end);
+  final coupe = _separateur.firstMatch(suite);
+  // Une parenthèse gardée, comme « (Live) », survit aux invités.
+  final version = _parentheses.allMatches(suite).map((p) => p[0]!).where((p) => _versionsDe(p).isNotEmpty).join();
+  return t.substring(0, m.start) + (coupe == null ? version : suite.substring(coupe.start));
+}
+
+/// « ZoeLuneVEVO », « Zoé Lune - Topic » : des chaînes YouTube, pas des noms.
+String nettoyerArtiste(String brut) => _sansInvites(brut)
+    .replaceFirst(RegExp(r'\s*-\s*topic$', caseSensitive: false), '')
+    .replaceFirst(RegExp(r'\s*(vevo|official( channel)?|officiel(le)?)$', caseSensitive: false), '')
+    .trim();
+
+/// Les lectures possibles d'un titre, de la plus à la moins probable.
+List<Hypothese> hypotheses(String titreBrut, String? artisteBrut) {
+  final artiste = artisteBrut == null || artisteBrut.trim().isEmpty ? null : nettoyerArtiste(artisteBrut);
+  final propre = nettoyerTitre(titreBrut);
+  // « 03 - Titre », « 03. Titre » ; mais « 99 Luftballons » garde son nombre.
+  final sansNumero = propre.replaceFirst(RegExp(r'^\d{1,3}\s*[-.)–]\s*(?=\S)'), '');
+  final base = sansNumero.isEmpty ? propre : sansNumero;
+  final morceaux = base.split(_separateur).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+
+  final liste = <Hypothese>[];
+  void ajouter(String titre, String? a) {
+    final t = nettoyerTitre(titre);
+    if (simplifier(t).isEmpty) return;
+    final h = (titre: t, artiste: a == null || simplifier(a).isEmpty ? null : nettoyerArtiste(a));
+    if (!liste.any((x) =>
+        simplifier(x.titre) == simplifier(h.titre) &&
+        simplifier(x.artiste ?? '') == simplifier(h.artiste ?? ''))) {
+      liste.add(h);
+    }
+  }
+
+  if (artiste != null) {
+    final reste = morceaux.where((p) => ressemblanceArtistes(p, artiste) < .85).toList();
+    if (reste.isNotEmpty && reste.length < morceaux.length) ajouter(reste.first, artiste);
+    // « Zoé Lune Matin clair », sans séparateur.
+    final (t, a) = (simplifier(base), simplifier(artiste));
+    if (morceaux.length == 1 && a.isNotEmpty && t.startsWith('$a ')) {
+      ajouter(base.split(' ').skip(artiste.split(' ').length).join(' '), artiste);
+    }
+    if (morceaux.length == 1) ajouter(base, artiste);
+  }
+  if (morceaux.length >= 2) {
+    ajouter(morceaux[1], morceaux[0]);
+    ajouter(morceaux[0], morceaux[1]);
+  }
+  if (artiste != null) ajouter(base, artiste);
+  // « Zoe_Lune-Matin_clair » : un seul tiret, sans espaces.
+  final colle = base.split('-');
+  if (artiste == null && morceaux.length == 1 && colle.length == 2) ajouter(colle[1], colle[0]);
+  if (liste.isEmpty || artiste == null) ajouter(base, null);
+  for (final h in [...liste]) {
+    ajouter(h.titre.replaceAll(_parentheses, ' ').trim(), h.artiste);
+  }
+  return liste;
+}
+
+/// De 0 à 1 : mots communs, ou lettres communes en cas de faute de frappe.
+double ressemblance(String a, String b) {
+  final (sa, sb) = (simplifier(a), simplifier(b));
+  if (sa.isEmpty || sb.isEmpty) return 0;
+  if (sa == sb || sa.replaceAll(' ', '') == sb.replaceAll(' ', '')) return 1;
+  final (ma, mb) = (_mots(a), _mots(b));
+  final mots = 2 * ma.intersection(mb).length / (ma.length + mb.length);
+  final lettres = 1 - _distance(sa, sb) / max(sa.length, sb.length);
+  return max(mots, lettres);
+}
+
+/// Un artiste cité seul ressemble au même avec ses invités.
+double ressemblanceArtistes(String a, String b) {
+  final (ma, mb) = (_mots(a)..remove('the'), _mots(b)..remove('the'));
+  if (ma.isEmpty || mb.isEmpty) return 0;
+  final (petit, grand) = ma.length <= mb.length ? (ma, mb) : (mb, ma);
+  // Un seul mot très court (« M ») ne prouve rien au milieu d'autres.
+  if (grand.containsAll(petit) && (petit.length > 1 || petit.first.length > 2 || grand.length == 1)) return 1;
+  return ressemblance(a, b);
+}
+
+int _distance(String a, String b) {
+  var avant = List.generate(b.length + 1, (i) => i);
+  for (var i = 0; i < a.length; i++) {
+    final ligne = [i + 1];
+    for (var j = 0; j < b.length; j++) {
+      ligne.add(min(min(ligne[j], avant[j + 1]) + 1, avant[j] + (a[i] == b[j] ? 0 : 1)));
+    }
+    avant = ligne;
+  }
+  return avant.last;
+}
+
+/// Un candidat et ce qu'il vaut.
+class Note {
+  const Note(this.candidat, this.valeur, {required this.sur});
+
+  final Candidat candidat;
+
+  /// De 0 à 1, pour classer.
+  final double valeur;
+
+  /// Assez sûr pour être appliqué sans demander.
+  final bool sur;
+}
+
+/// Compare un candidat aux lectures possibles du titre.
+Note noter(Candidat c, String titreBrut, String? artisteBrut, Duration duree) {
+  final titre = nettoyerTitre(c.titre);
+  var (meilleurTitre, meilleurArtiste) = (0.0, 0.0);
+  for (final h in hypotheses(titreBrut, artisteBrut)) {
+    final t = max(ressemblance(titre, h.titre), ressemblance(c.titre, h.titre));
+    final a = h.artiste == null ? 0.0 : ressemblanceArtistes(c.artiste, h.artiste!);
+    if (t * .6 + a * .4 > meilleurTitre * .6 + meilleurArtiste * .4) (meilleurTitre, meilleurArtiste) = (t, a);
+  }
+  // « matin clair zoe lune » : tout y est, sans ordre ni séparateur.
+  final dispo = _mots('${nettoyerTitre(titreBrut)} ${artisteBrut ?? ''}');
+  final (motsTitre, motsArtiste) = (_mots(titre), _mots(nettoyerArtiste(c.artiste)));
+  final attendus = {...motsTitre, ...motsArtiste};
+  if (motsTitre.isNotEmpty &&
+      motsArtiste.isNotEmpty &&
+      attendus.length > 1 &&
+      dispo.containsAll(attendus) &&
+      dispo.difference(attendus).isEmpty) {
+    (meilleurTitre, meilleurArtiste) = (1, 1);
+  }
+
+  final ecart = c.duree == null || duree == Duration.zero ? null : (c.duree! - duree).inSeconds.abs();
+  // Un clip a souvent une intro : 30 secondes d'écart restent plausibles.
+  final temps = switch (ecart) {
+    null => .5,
+    <= 3 => 1.0,
+    <= 10 => .9,
+    <= 30 => .6,
+    _ => .0,
+  };
+  final memeVersion = _versionsDe('$titreBrut ').difference(_versionsDe(c.titre)).isEmpty &&
+      _versionsDe(c.titre).difference(_versionsDe(titreBrut)).isEmpty;
+  final valeur = meilleurTitre * .5 + meilleurArtiste * .3 + temps * .2 - (memeVersion ? 0 : .3);
+  final parfait = meilleurTitre == 1 && meilleurArtiste == 1;
+  return Note(
+    c,
+    valeur,
+    sur: memeVersion &&
+        meilleurTitre >= .85 &&
+        meilleurArtiste >= .85 &&
+        (temps >= .9 || (parfait && temps >= .6)),
+  );
+}
+
+/// Les candidats plausibles, le meilleur en premier, sans doublons.
+List<Note> classer(List<Candidat> candidats, String titreBrut, String? artisteBrut, Duration duree) {
+  final notes = [
+    for (final c in candidats) noter(c, titreBrut, artisteBrut, duree),
+  ].where((n) => n.valeur >= .35).toList();
+  // À note égale, celui qui a une pochette et un album.
+  double rang(Note n) =>
+      n.valeur + (n.sur ? 1 : 0) + (n.candidat.sortie == null ? 0 : .02) + (n.candidat.album == null ? 0 : .01);
+  notes.sort((a, b) => rang(b).compareTo(rang(a)));
+  final vus = <String>{};
+  return notes
+      .where((n) => vus.add('${simplifier(nettoyerTitre(n.candidat.titre))}|${simplifier(n.candidat.artiste)}|'
+          '${simplifier(n.candidat.album ?? '')}'))
+      .toList();
+}
+
+/// Lit la réponse de MusicBrainz et choisit, pour chaque enregistrement, l'album
+/// d'origine plutôt qu'une compilation.
+List<Candidat> lireMusicBrainz(Object? json) {
+  final liste = json is Map ? json['recordings'] : null;
+  if (liste is! List) return const [];
+  return [
+    for (final r in liste.whereType<Map<String, dynamic>>()) _candidat(r),
+  ];
+}
+
+Candidat _candidat(Map<String, dynamic> r) {
+  final sorties = (r['releases'] as List? ?? const []).whereType<Map<String, dynamic>>().toList();
+  int rang(Map<String, dynamic> s) {
+    final g = s['release-group'] as Map? ?? const {};
+    return (s['status'] == 'Official' ? 0 : 4) +
+        ((g['secondary-types'] as List? ?? const []).isEmpty ? 0 : 2) +
+        (g['primary-type'] == 'Album' ? 0 : 1);
+  }
+
+  String date(Map<String, dynamic> s) => s['date'] as String? ?? '9999';
+  sorties.sort((a, b) => rang(a) != rang(b) ? rang(a).compareTo(rang(b)) : date(a).compareTo(date(b)));
+  final s = sorties.firstOrNull;
+  final pistes = ((s?['media'] as List?)?.firstOrNull as Map?)?['track'] as List?;
+  final annee = date(s ?? const {'date': ''});
+  return Candidat(
+    titre: r['title'] as String? ?? '',
+    // Le nom est tantôt sur le crédit, tantôt sur l'artiste lui-même.
+    artiste: (r['artist-credit'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map((a) => '${a['name'] ?? (a['artist'] as Map?)?['name'] ?? ''}${a['joinphrase'] ?? ''}')
+        .join(),
+    album: s?['title'] as String?,
+    sortie: s?['id'] as String?,
+    groupe: (s?['release-group'] as Map?)?['id'] as String?,
+    annee: annee.length >= 4 && annee != '9999' ? int.tryParse(annee.substring(0, 4)) : null,
+    piste: int.tryParse('${(pistes?.firstOrNull as Map?)?['number']}'),
+    duree: r['length'] is int ? Duration(milliseconds: r['length'] as int) : null,
+  );
+}
+
+/// Lit la réponse de LRCLIB. Ses fiches viennent du public : on les nettoie aussi.
+List<Candidat> lireLrclib(Object? json) {
+  if (json is! List) return const [];
+  final candidats = <Candidat>[];
+  for (final r in json.whereType<Map<String, dynamic>>()) {
+    final artiste = nettoyerArtiste(
+      (r['artistName'] as String? ?? '').replaceAll(RegExp(r'^[\s,;]+|[\s,;]+$'), '').replaceAll(RegExp(r'\s*[;/]\s*'), ', '),
+    );
+    final brut = r['trackName'] as String? ?? '';
+    if (artiste.isEmpty || brut.isEmpty) continue;
+    final titre = hypotheses(brut, artiste).firstOrNull?.titre ?? brut;
+    var album = (r['albumName'] as String?)?.replaceFirst(RegExp(r'\s*-\s*(single|ep)$', caseSensitive: false), '').trim();
+    // « Zoé - Matin clair (Official Video) » n'est pas un album.
+    if (album == null ||
+        simplifier(album).isEmpty ||
+        simplifier(album) == 'null' ||
+        simplifier(album) == simplifier(artiste) ||
+        nettoyerTitre(album) != album ||
+        _separateur.hasMatch(album)) {
+      album = null;
+    }
+    final d = r['duration'];
+    candidats.add(Candidat(
+      titre: titre,
+      artiste: artiste,
+      album: album,
+      duree: d is num && d > 0 ? Duration(milliseconds: (d * 1000).round()) : null,
+    ));
+  }
+  return candidats;
+}

@@ -54,12 +54,17 @@ class Carnet extends ChangeNotifier {
   /// Augmente à chaque changement de [infos] : évite de tout reclasser pour rien.
   int versionInfos = 0;
 
+  /// Morceaux retirés de la bibliothèque, le dernier en premier. Leurs fichiers sont
+  /// toujours là, mais un nouveau scan ne les fait pas revenir.
+  final Set<String> retires = {};
+
   static Future<Carnet> ouvrir() async {
     final base = await openDatabase(
       p.join(await getDatabasesPath(), 'sillon.db'),
-      version: 2,
+      version: 3,
       onUpgrade: (db, avant, _) async {
         if (avant < 2) await _creerV2(db);
+        if (avant < 3) await _creerV3(db);
       },
       onCreate: (db, _) async {
         final lot = db.batch()
@@ -76,6 +81,7 @@ class Carnet extends ChangeNotifier {
           ..execute('CREATE TABLE etat (nom TEXT PRIMARY KEY, valeur TEXT NOT NULL)');
         await lot.commit(noResult: true);
         await _creerV2(db);
+        await _creerV3(db);
       },
     );
     final carnet = Carnet(base);
@@ -88,6 +94,9 @@ class Carnet extends ChangeNotifier {
         'artiste TEXT, album TEXT, annee INTEGER, piste INTEGER, pochette TEXT)');
     await db.execute('CREATE TABLE paroles (cle TEXT PRIMARY KEY, texte TEXT NOT NULL)');
   }
+
+  static Future<void> _creerV3(Database db) =>
+      db.execute('CREATE TABLE retires (cle TEXT PRIMARY KEY, date INTEGER NOT NULL)');
 
   Future<void> _lire(Database db) async {
     favoris.addAll((await db.query('favoris', orderBy: 'date DESC')).map((l) => l['cle']! as String));
@@ -103,6 +112,7 @@ class Carnet extends ChangeNotifier {
       _derniereEcoute[l['cle']! as String] = l['d']! as int;
     }
     dossiersMasques.addAll((await db.query('dossiers_masques')).map((l) => l['chemin']! as String));
+    retires.addAll((await db.query('retires', orderBy: 'date DESC')).map((l) => l['cle']! as String));
     for (final l in await db.query('infos')) {
       infos[l['cle']! as String] = InfosMorceau.depuisLigne(l);
     }
@@ -232,6 +242,39 @@ class Carnet extends ChangeNotifier {
     return d == null ? null : DateTime.fromMillisecondsSinceEpoch(d);
   }
 
+  // Morceaux retirés
+
+  Future<void> retirer(Set<String> cles) async {
+    final avant = {...retires}..removeAll(cles);
+    retires
+      ..clear()
+      ..addAll(cles)
+      ..addAll(avant);
+    versionInfos++;
+    notifyListeners();
+    final date = DateTime.now().millisecondsSinceEpoch;
+    await _base?.transaction((t) async {
+      final lot = t.batch();
+      for (final c in cles) {
+        lot.insert('retires', {'cle': c, 'date': date}, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await lot.commit(noResult: true);
+    });
+  }
+
+  Future<void> remettre(Set<String> cles) async {
+    retires.removeAll(cles);
+    versionInfos++;
+    notifyListeners();
+    await _base?.transaction((t) async {
+      final lot = t.batch();
+      for (final c in cles) {
+        lot.delete('retires', where: 'cle = ?', whereArgs: [c]);
+      }
+      await lot.commit(noResult: true);
+    });
+  }
+
   // Infos ajoutées et paroles
 
   Future<void> noterInfos(String cle, InfosMorceau? i) async {
@@ -273,6 +316,7 @@ class Carnet extends ChangeNotifier {
     'dossiers_masques',
     'infos',
     'paroles',
+    'retires',
     'etat',
   ];
 
@@ -294,7 +338,7 @@ class Carnet extends ChangeNotifier {
     await _base!.transaction((t) async {
       for (final table in _tables) {
         await t.delete(table);
-        for (final l in s[table] as List) {
+        for (final l in s[table] as List? ?? const []) {
           final ligne = Map<String, Object?>.from(l as Map);
           // Les images restent sur l'ancien téléphone.
           if (table == 'infos') ligne['pochette'] = null;
@@ -308,6 +352,7 @@ class Carnet extends ChangeNotifier {
     _nbEcoutes.clear();
     _derniereEcoute.clear();
     infos.clear();
+    retires.clear();
     _etat.clear();
     await _lire(_base);
     versionInfos++;

@@ -154,6 +154,14 @@ class _ListeMorceauxState extends State<ListeMorceaux> {
           },
           icon: const Icon(Icons.playlist_add),
         ),
+        IconButton(
+          tooltip: 'Retirer de la bibliothèque',
+          onPressed: () {
+            retirerDeBibliotheque(context, choix());
+            _fini();
+          },
+          icon: const Icon(Icons.delete_outline),
+        ),
         if (playlist != null)
           IconButton(
             tooltip: 'Retirer de la playlist',

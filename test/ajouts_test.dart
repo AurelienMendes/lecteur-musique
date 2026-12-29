@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sillon/donnees/bilan.dart';
 import 'package:sillon/donnees/carnet.dart';
-import 'package:sillon/donnees/infos_en_ligne.dart';
+import 'package:sillon/donnees/identification.dart';
 import 'package:sillon/donnees/paroles.dart';
 import 'package:sillon/donnees/reglages.dart';
 import 'package:sillon/modeles.dart';
@@ -10,30 +10,8 @@ import 'modeles_test.dart' show morceau;
 
 void main() {
   group('infos en ligne', () {
-    test('devine artiste et titre depuis le nom du fichier', () {
-      final m = morceau(1, '03 - Zoé Lune - Matin_clair (Official Video)', artiste: Morceau.artisteInconnu);
-      expect(deviner(m), ('Matin clair', 'Zoé Lune'));
-      expect(deviner(morceau(2, 'A - B', artiste: 'Connu')), ('A - B', 'Connu'));
-    });
-
-    test("n'applique que les réponses sûres", () {
-      const duree = Duration(minutes: 3);
-      Candidat c({String titre = 'Été', String artiste = 'Zoé', int score = 100, int ecart = 1}) => Candidat(
-            titre: titre,
-            artiste: artiste,
-            score: score,
-            duree: duree + Duration(seconds: ecart),
-          );
-      expect(correspond(c(), 'ete', 'ZOE', duree), isTrue);
-      expect(correspond(c(artiste: 'Zoé feat. Max'), 'Été', 'Zoé', duree), isTrue);
-      expect(correspond(c(titre: 'Été (live)'), 'Été', 'Zoé', duree), isFalse);
-      expect(correspond(c(ecart: 20), 'Été', 'Zoé', duree), isFalse);
-      expect(correspond(c(score: 60), 'Été', 'Zoé', duree), isFalse);
-      expect(correspond(c(), 'Été', null, duree), isFalse);
-    });
-
     test("préfère l'album officiel d'origine à une compilation", () {
-      final candidats = lireCandidats({
+      final candidats = lireMusicBrainz({
         'recordings': [
           {
             'score': '100',
@@ -41,7 +19,10 @@ void main() {
             'length': 180000,
             'artist-credit': [
               {'name': 'Zoé', 'joinphrase': ' & '},
-              {'name': 'Max'},
+              // Forme donnée par la documentation, sans nom sur le crédit.
+              {
+                'artist': {'name': 'Max'},
+              },
             ],
             'releases': [
               {
@@ -67,7 +48,7 @@ void main() {
       });
       final c = candidats.single;
       expect((c.artiste, c.album, c.annee, c.piste, c.sortie), ('Zoé & Max', 'Saisons', 1995, 4, 'album'));
-      expect(lireCandidats(null), isEmpty);
+      expect(lireMusicBrainz(null), isEmpty);
     });
 
     test('les infos ajoutées complètent celles du fichier', () {

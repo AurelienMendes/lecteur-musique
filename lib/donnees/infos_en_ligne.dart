@@ -8,116 +8,13 @@ import 'package:sqflite/sqflite.dart' show getDatabasesPath;
 import '../modeles.dart';
 import 'bibliotheque.dart';
 import 'carnet.dart';
+import 'identification.dart';
 import 'reglages.dart';
 import 'web.dart';
 
-/// Une réponse possible de MusicBrainz.
-class Candidat {
-  const Candidat({
-    required this.titre,
-    required this.artiste,
-    required this.score,
-    this.album,
-    this.sortie,
-    this.groupe,
-    this.annee,
-    this.piste,
-    this.duree,
-  });
-
-  final String titre;
-  final String artiste;
-
-  /// Pertinence donnée par MusicBrainz, sur 100.
-  final int score;
-  final String? album;
-
-  /// Identifiants de l'édition et de l'album, pour la pochette.
-  final String? sortie;
-  final String? groupe;
-  final int? annee;
-  final int? piste;
-  final Duration? duree;
-}
-
-/// Titre et artiste probables. Sans artiste dans le fichier, on lit « Artiste - Titre »
-/// dans son nom.
-(String, String?) deviner(Morceau m) {
-  var titre = m.titre;
-  String? artiste = m.artiste == Morceau.artisteInconnu ? null : m.artiste;
-  // Android met parfois le nom du fichier, extension comprise.
-  titre = titre.replaceFirst(RegExp(r'\.(mp3|m4a|flac|ogg|opus|wav|aac)$', caseSensitive: false), '');
-  if (artiste == null) {
-    titre = titre.replaceAll('_', ' ').replaceFirst(RegExp(r'^\d{1,3}\s*[-.)]\s*'), '');
-    final coupe = titre.split(RegExp(r'\s+[-–]\s+'));
-    if (coupe.length >= 2) {
-      artiste = coupe.first.trim();
-      titre = coupe.sublist(1).join(' - ');
-    }
-  }
-  // « (Official Video) », « [HD] »… n'existent pas dans les bases musicales.
-  titre = titre
-      .replaceAll(
-        RegExp(r'[(\[][^)\]]*(official|officiel|lyric|paroles|audio|video|vidéo|clip|\bhd\b|\bhq\b|\d+ ?kbps)[^)\]]*[)\]]',
-            caseSensitive: false),
-        '',
-      )
-      .trim();
-  return (titre.isEmpty ? m.titre : titre, artiste);
-}
-
-String _simplifier(String s) => normaliser(s).replaceAll(RegExp('[^a-z0-9]+'), ' ').trim();
-
-/// La réponse est-elle assez sûre pour être appliquée sans demander ?
-bool correspond(Candidat c, String titre, String? artiste, Duration duree) {
-  final ecart = c.duree == null ? null : (c.duree! - duree).inSeconds.abs();
-  if (artiste == null || c.score < 85 || ecart == null || ecart > 5) return false;
-  final (a, b) = (_simplifier(c.artiste), _simplifier(artiste));
-  if (a.isEmpty || b.isEmpty) return false;
-  return _simplifier(c.titre) == _simplifier(titre) && (a == b || a.startsWith('$b ') || b.startsWith('$a '));
-}
-
-/// Lit la réponse de MusicBrainz et choisit, pour chaque enregistrement, l'album
-/// d'origine plutôt qu'une compilation.
-List<Candidat> lireCandidats(Object? json) {
-  final liste = json is Map ? json['recordings'] : null;
-  if (liste is! List) return const [];
-  return [
-    for (final r in liste.whereType<Map<String, dynamic>>()) _candidat(r),
-  ];
-}
-
-Candidat _candidat(Map<String, dynamic> r) {
-  final sorties = (r['releases'] as List? ?? const []).whereType<Map<String, dynamic>>().toList();
-  int rang(Map<String, dynamic> s) {
-    final g = s['release-group'] as Map? ?? const {};
-    return (s['status'] == 'Official' ? 0 : 4) +
-        ((g['secondary-types'] as List? ?? const []).isEmpty ? 0 : 2) +
-        (g['primary-type'] == 'Album' ? 0 : 1);
-  }
-
-  String date(Map<String, dynamic> s) => s['date'] as String? ?? '9999';
-  sorties.sort((a, b) => rang(a) != rang(b) ? rang(a).compareTo(rang(b)) : date(a).compareTo(date(b)));
-  final s = sorties.firstOrNull;
-  final pistes = ((s?['media'] as List?)?.firstOrNull as Map?)?['track'] as List?;
-  final annee = date(s ?? const {'date': ''});
-  return Candidat(
-    titre: r['title'] as String? ?? '',
-    artiste: (r['artist-credit'] as List? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map((a) => '${a['name']}${a['joinphrase'] ?? ''}')
-        .join(),
-    score: int.tryParse('${r['score']}') ?? 0,
-    album: s?['title'] as String?,
-    sortie: s?['id'] as String?,
-    groupe: (s?['release-group'] as Map?)?['id'] as String?,
-    annee: annee.length >= 4 && annee != '9999' ? int.tryParse(annee.substring(0, 4)) : null,
-    piste: int.tryParse('${(pistes?.firstOrNull as Map?)?['number']}'),
-    duree: r['length'] is int ? Duration(milliseconds: r['length'] as int) : null,
-  );
-}
-
-/// Complète les morceaux mal renseignés grâce à MusicBrainz et au Cover Art Archive.
+/// Complète les morceaux mal renseignés. MusicBrainz et le Cover Art Archive donnent
+/// l'album et la pochette ; LRCLIB prend le relais sur les titres mal rangés, ou quand
+/// MusicBrainz ne répond pas.
 class InfosEnLigne extends ChangeNotifier {
   InfosEnLigne(this._bibliotheque, this._carnet, this._reglages, this._web) {
     _bibliotheque.addListener(lancer);
@@ -145,6 +42,7 @@ class InfosEnLigne extends ChangeNotifier {
     if (_enCours || _reglages.enLigne != true || DateTime.now().isBefore(_reessayer)) return;
     _enCours = true;
     try {
+      await _oublierAnciensEchecs();
       while (_reglages.enLigne ?? false) {
         final aFaire = _bibliotheque.bruts
             .where((m) => !_carnet.infos.containsKey(m.cle) && !_complets.contains(m.cle))
@@ -154,6 +52,7 @@ class InfosEnLigne extends ChangeNotifier {
         notifyListeners();
         await _completer(aFaire.first);
       }
+      await _chercherPochettes();
       horsLigne = false;
     } on HorsLigne {
       // Repris dans 5 minutes, ou au retour dans l'appli.
@@ -176,55 +75,166 @@ class InfosEnLigne extends ChangeNotifier {
       _complets.add(m.cle);
       return;
     }
-    final (titre, artiste) = deviner(m);
-    final candidats = await chercher(titre, artiste, m.duree);
-    final sur = candidats.where((c) => correspond(c, titre, artiste, m.duree)).firstOrNull;
+    final artiste = sansArtiste ? null : m.artiste;
+    final (:notes, :complet) = await identifier(m.titre, artiste, m.duree);
     // L'utilisateur a pu remplir la fiche pendant la recherche.
     if (_carnet.infos.containsKey(m.cle)) return;
-    if (sur == null) {
+    final meilleur = notes.firstOrNull;
+    if (meilleur == null || !meilleur.sur) {
+      // MusicBrainz n'a pas répondu : on ne conclut rien, on réessaiera.
+      if (!complet) throw const HorsLigne();
       await _carnet.noterInfos(
         m.cle,
-        InfosMorceau(origine: candidats.isEmpty ? OrigineInfos.rien : OrigineInfos.aVerifier),
+        InfosMorceau(origine: meilleur == null ? OrigineInfos.rien : OrigineInfos.aVerifier),
       );
       return;
     }
-    final image = sansImage ? await telechargerPochette(sur) : null;
+    final c = meilleur.candidat;
+    String? image;
+    var imageAChercher = sansImage && !complet;
+    if (sansImage && complet) {
+      try {
+        image = await telechargerPochette(c);
+      } on HorsLigne {
+        imageAChercher = true;
+      }
+    }
     if (_carnet.infos.containsKey(m.cle)) return;
+    // Le nom du fichier contenait autre chose que le titre : on le remplace.
+    final titreSale = simplifier(m.titre) != simplifier(c.titre);
+    final mauvaisArtiste = artiste == null || ressemblanceArtistes(artiste, c.artiste) < .85;
     await _carnet.noterInfos(
       m.cle,
-      // On ne remplace que ce qui manque dans le fichier.
       InfosMorceau(
         origine: OrigineInfos.web,
-        titre: sansArtiste ? sur.titre : null,
-        artiste: sansArtiste ? sur.artiste : null,
-        album: sansAlbum ? sur.album : null,
-        annee: m.annee == 0 ? sur.annee : null,
-        piste: sansAlbum ? sur.piste : null,
+        titre: titreSale ? c.titre : null,
+        artiste: mauvaisArtiste ? c.artiste : null,
+        album: sansAlbum ? c.album : null,
+        annee: m.annee == 0 ? c.annee : null,
+        piste: sansAlbum ? c.piste : null,
         pochette: image,
       ),
     );
+    if (imageAChercher) await _carnet.ecrireEtat(_sansPochette, [..._aIllustrer, m.cle]);
+  }
+
+  static const _sansPochette = 'sansPochette';
+
+  List<String> get _aIllustrer => (_carnet.lireEtat(_sansPochette) as List? ?? const []).cast<String>();
+
+  /// Morceaux reconnus pendant que MusicBrainz ne répondait pas : leur pochette, leur
+  /// album et leur année restent à trouver.
+  Future<void> _chercherPochettes() async {
+    for (final cle in _aIllustrer) {
+      final i = _carnet.infos[cle];
+      final m = _bibliotheque.parCle(cle);
+      if (i != null && m != null && i.origine == OrigineInfos.web && i.pochette == null) {
+        final c = classer(await _musicBrainz((titre: m.titre, artiste: m.artiste)), m.titre, m.artiste, m.duree)
+            .where((n) => n.sur)
+            .firstOrNull
+            ?.candidat;
+        final image = c == null ? null : await telechargerPochette(c);
+        if (c != null && _carnet.infos[cle] == i) {
+          final sansAlbum = m.album == Morceau.albumInconnu || _estDossier(m);
+          await _carnet.noterInfos(
+            cle,
+            InfosMorceau(
+              origine: OrigineInfos.web,
+              titre: i.titre,
+              artiste: i.artiste,
+              album: i.album ?? (sansAlbum ? c.album : null),
+              annee: i.annee ?? (m.annee == 0 ? c.annee : null),
+              piste: i.piste ?? (sansAlbum ? c.piste : null),
+              pochette: image,
+            ),
+          );
+        }
+      }
+      await _carnet.ecrireEtat(_sansPochette, _aIllustrer.where((c) => c != cle).toList());
+    }
+  }
+
+  /// La recherche a progressé : on redonne leur chance aux morceaux non trouvés avant.
+  Future<void> _oublierAnciensEchecs() async {
+    const version = 2;
+    if (_carnet.lireEtat('versionRecherche') == version) return;
+    final echecs = [
+      for (final MapEntry(:key, :value) in _carnet.infos.entries)
+        if (value.origine == OrigineInfos.rien || value.origine == OrigineInfos.aVerifier) key,
+    ];
+    for (final cle in echecs) {
+      await _carnet.noterInfos(cle, null);
+    }
+    await _carnet.ecrireEtat('versionRecherche', version);
   }
 
   /// Sans album, Android met le nom du dossier.
   static bool _estDossier(Morceau m) => m.album == m.dossier.split('/').last;
 
-  Future<List<Candidat>> chercher(String titre, String? artiste, [Duration? duree]) async {
-    // MusicBrainz : une requête par seconde au plus.
+  /// Cherche un morceau à partir de ce qu'on a, même mal rangé. Les réponses sont
+  /// classées. `complet` est faux si MusicBrainz n'a pas répondu.
+  Future<({List<Note> notes, bool complet})> identifier(String titre, String? artiste, Duration duree) async {
+    final candidats = <Candidat>[];
+    final faites = <String>{};
+    var complet = true;
+    List<Note> notes() => classer(candidats, titre, artiste, duree);
+    bool trouve() => notes().firstOrNull?.sur ?? false;
+    String repere(Hypothese h) => simplifier('${h.titre} | ${h.artiste ?? ''}');
+
+    final pistes = hypotheses(titre, artiste);
+    try {
+      for (final h in pistes.take(4)) {
+        faites.add(repere(h));
+        candidats.addAll(await _musicBrainz(h));
+        if (trouve()) return (notes: notes(), complet: true);
+      }
+    } on HorsLigne {
+      complet = false;
+    }
+
+    try {
+      for (final h in pistes.take(2)) {
+        final json = await _web.json(Uri.https('lrclib.net', '/api/search', {
+          'q': simplifier('${h.artiste ?? ''} ${h.titre}'),
+        }));
+        candidats.addAll(lireLrclib(json));
+        if (trouve()) break;
+      }
+    } on HorsLigne {
+      // Sans aucune des deux sources, il n'y a rien à montrer.
+      if (!complet) rethrow;
+    }
+
+    // LRCLIB a donné les vrais noms : MusicBrainz peut maintenant trouver l'album.
+    final sur = notes().where((n) => n.sur).firstOrNull?.candidat;
+    if (complet && sur != null) {
+      final h = (titre: sur.titre, artiste: sur.artiste);
+      try {
+        if (faites.add(repere(h))) candidats.addAll(await _musicBrainz(h));
+      } on HorsLigne {
+        complet = false;
+      }
+    }
+    return (notes: notes(), complet: complet);
+  }
+
+  Future<List<Candidat>> _musicBrainz(Hypothese h) async {
+    // Une requête par seconde au plus.
     final attente = _derniereRequete.add(const Duration(milliseconds: 1100)).difference(DateTime.now());
     if (attente > Duration.zero) await Future<void>.delayed(attente);
     _derniereRequete = DateTime.now();
-    String champ(String nom, String v) => '$nom:"${v.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
-    final ms = duree?.inMilliseconds;
+    // Tous les mots, dans n'importe quel ordre ; [simplifier] retire les signes que la
+    // recherche interpréterait.
+    String champ(String nom, String v) => '$nom:(${simplifier(v).split(' ').map((m) => '"$m"').join(' AND ')})';
     final json = await _web.json(Uri.https('musicbrainz.org', '/ws/2/recording', {
       'query': [
-        champ('recording', titre),
-        if (artiste != null) champ('artist', artiste),
-        if (ms != null && ms > 0) 'dur:[${(ms - 8000).clamp(0, ms)} TO ${ms + 8000}]',
+        champ('recording', h.titre),
+        if (h.artiste case final a?) champ('artist', a),
       ].join(' AND '),
       'fmt': 'json',
-      'limit': '10',
+      'limit': '40',
     }));
-    return lireCandidats(json);
+    return lireMusicBrainz(json);
   }
 
   /// Chemin de l'image enregistrée, ou null s'il n'y en a pas.

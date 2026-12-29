@@ -1,5 +1,5 @@
 import '../modeles.dart';
-import 'infos_en_ligne.dart' show deviner;
+import 'identification.dart';
 import 'web.dart';
 
 /// Une ligne de paroles ; [debut] est null quand elles ne sont pas synchronisées.
@@ -44,17 +44,22 @@ int ligneEnCours(List<LigneParoles> lignes, Duration position) =>
 
 /// Cherche les paroles sur LRCLIB, une base ouverte. Renvoie '' si elle n'en a pas.
 Future<String> chercherParoles(Web web, Morceau m) async {
-  final (titre, artiste) = deviner(m);
-  final json = await web.json(Uri.https('lrclib.net', '/api/search', {
-    'track_name': titre,
-    'artist_name': ?artiste,
-  }));
-  if (json is! List) return '';
-  final proches = json
-      .whereType<Map<String, dynamic>>()
-      .where((r) => ((r['duration'] as num? ?? 0) - m.duree.inSeconds).abs() <= 4)
-      .toList();
-  String? texte(String champ) =>
-      proches.map((r) => r[champ] as String?).where((t) => t != null && t.isNotEmpty).firstOrNull;
-  return texte('syncedLyrics') ?? texte('plainLyrics') ?? '';
+  final artiste = m.artiste == Morceau.artisteInconnu ? null : m.artiste;
+  var simples = '';
+  for (final h in hypotheses(m.titre, artiste).take(3)) {
+    final json = await web.json(Uri.https('lrclib.net', '/api/search', {
+      'q': simplifier('${h.artiste ?? ''} ${h.titre}'),
+    }));
+    if (json is! List) continue;
+    for (final r in json.whereType<Map<String, dynamic>>()) {
+      final c = lireLrclib([r]).firstOrNull;
+      if (c == null || noter(c, m.titre, artiste, m.duree).valeur < .7) continue;
+      final synchro = r['syncedLyrics'] as String? ?? '';
+      final ecart = c.duree == null ? 99 : (c.duree! - m.duree).inSeconds.abs();
+      // Un décalage de quelques secondes suffit à rendre la synchronisation inutile.
+      if (synchro.isNotEmpty && ecart <= 3) return synchro;
+      if (simples.isEmpty) simples = r['plainLyrics'] as String? ?? '';
+    }
+  }
+  return simples;
 }

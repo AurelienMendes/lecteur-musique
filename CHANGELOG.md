@@ -2,6 +2,15 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.3.0
+
+- Retirer un morceau de la bibliothèque, depuis son menu ou une sélection. Il ne revient pas au scan
+  suivant ; le fichier reste sur le téléphone. Pour changer d'avis : Réglages, Morceaux retirés.
+- Recherche en ligne bien plus tolérante : artiste et titre mélangés, « (Official Video) », invités,
+  numéros de piste, fautes de frappe. Les morceaux non trouvés avant sont cherchés à nouveau.
+- Une seconde source prend le relais quand MusicBrainz ne trouve pas ou ne répond pas.
+- Paroles trouvées plus souvent, pour les mêmes raisons.
+
 ## 0.2.0
 
 - Infos, pochettes et paroles manquantes cherchées en ligne, si vous l'acceptez. Une réponse n'est

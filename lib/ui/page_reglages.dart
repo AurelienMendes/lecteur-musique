@@ -69,6 +69,39 @@ Future<void> _restaurer(BuildContext context) async {
   if (context.mounted) informer(context, message);
 }
 
+/// Morceaux retirés à la main, pour pouvoir changer d'avis.
+class PageRetires extends StatelessWidget {
+  const PageRetires({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final Services(bibliotheque: b, :carnet) = Services.de(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Morceaux retirés')),
+      body: ListenableBuilder(
+        listenable: b,
+        builder: (context, _) => b.retires.isEmpty
+            ? const Vide('Aucun morceau retiré.')
+            : ListView.builder(
+                itemCount: b.retires.length,
+                itemBuilder: (context, i) {
+                  final m = b.retires[i];
+                  return ListTile(
+                    leading: Pochette(m, cote: 48),
+                    title: Text(m.titre, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(m.artiste, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: TextButton(
+                      onPressed: () => carnet.remettre({m.cle}),
+                      child: const Text('Remettre'),
+                    ),
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
 class PageReglages extends StatelessWidget {
   const PageReglages({super.key});
 
@@ -109,6 +142,13 @@ class PageReglages extends StatelessWidget {
               title: const Text('Infos à vérifier'),
               subtitle: Text(compter(liste.length, 'titre')),
               onTap: () => ouvrir(context, const PageAVerifier()),
+            ),
+          if (b.retires.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Morceaux retirés'),
+              subtitle: Text(compter(b.retires.length, 'titre')),
+              onTap: () => ouvrir(context, const PageRetires()),
             ),
           ListTile(
             leading: const Icon(Icons.save_alt),

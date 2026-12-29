@@ -34,6 +34,21 @@ void main() {
     expect(b.morceaux, hasLength(2));
   });
 
+  test('un morceau retiré ne revient pas au scan suivant, même déplacé', () async {
+    final carnet = Carnet(null);
+    final a = morceau(1, 'a');
+    final b = Bibliotheque(Android(), carnet)..charger([a, morceau(2, 'b')]);
+    await carnet.retirer({a.cle});
+    expect(b.morceaux.single.titre, 'b');
+    b.charger([morceau(1, 'a', dossier: 'Ailleurs'), morceau(2, 'b')]);
+    expect(b.morceaux.single.titre, 'b');
+    expect(b.bruts.single.titre, 'b');
+    expect(b.retrouver([a.cle]), isEmpty);
+    expect(b.retires.single.titre, 'a');
+    await carnet.remettre({a.cle});
+    expect(b.morceaux, hasLength(2));
+  });
+
   test("un album suit l'ordre des pistes", () {
     final b = Bibliotheque(Android(), Carnet(null))
       ..charger([morceau(1, 'a', piste: 2), morceau(2, 'b', piste: 1), morceau(3, 'c', album: 2)]);
