@@ -80,8 +80,11 @@ def trouver(texte, attente=20):
         noeuds = ecran()
         vus = [n.get("text") or n.get("content-desc") or "" for n in noeuds]
         # Les plus petits d'abord : le bouton plutôt que la page qui le contient.
-        # Le texte exact d'abord : « Allow » plutôt que « Allow Sillon to access… ».
-        ok = [n for n, v in zip(noeuds, vus) if v == texte] or [n for n, v in zip(noeuds, vus) if texte in v]
+        # Du plus précis au plus large : « Allow » avant « Allow Sillon to… », et le
+        # morceau « Écume » avant son bouton « Options pour Écume ».
+        ok = []
+        for test in (lambda v: v == texte, lambda v: v.startswith(texte), lambda v: texte in v):
+            ok = ok or [n for n, v in zip(noeuds, vus) if test(v)]
         if ok:
             def aire(n):
                 a = list(map(int, re.findall(r"\d+", n.get("bounds"))))
@@ -264,7 +267,7 @@ verifier(trouver("Morceau suivant"), "file retrouvée après un arrêt complet e
 toucher("Playlists")
 capture("11-playlists")
 toucher("Favoris")
-verifier(trouver("Options de"), "le favori est gardé")
+verifier(trouver("Options pour"), "le favori est gardé")
 capture("12-favoris")
 shell("input keyevent BACK")
 toucher("Pour vous")

@@ -224,7 +224,7 @@ class LigneMorceau extends StatelessWidget {
                   ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
             ),
             IconButton(
-              tooltip: 'Options de ${morceau.titre}',
+              tooltip: 'Options pour ${morceau.titre}',
               onPressed: () => menuMorceau(context, morceau, playlist: playlist),
               icon: const Icon(Icons.more_vert),
             ),
