@@ -85,7 +85,7 @@ final _versions = {
 };
 
 Set<String> _versionsDe(String s) {
-  final t = simplifier(s).
+  final t = simplifier(s)
       .replaceAll(RegExp(r'\b(original|radio|extended|extended club|12) mix\b'), '');
   return {
     for (final MapEntry(:key, :value) in _versions.entries)
@@ -333,7 +333,7 @@ List<Note> classer(
   // « SORRY ANGEL » et « Gainsbourg, Serge » passent après les formes habituelles.
   double defaut(Candidat c) =>
       (c.titre.length > 3 && c.titre == c.titre.toUpperCase() ? .02 : 0) +
-      (RegExp(r'^[^\s,]+, [^\s,]+\$').hasMatch(c.artiste) ? .02 : 0);
+      (RegExp(r'^[^\s,]+, [^\s,]+$').hasMatch(c.artiste) ? .02 : 0);
   double rang(Note n) =>
       n.valeur -
       defaut(n.candidat) + (n.sur ? 1 : 0) + (n.candidat.sortie == null ? 0 : .02) + (n.candidat.album == null ? 0 : .01) +
