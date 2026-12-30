@@ -1,0 +1,20 @@
+name: Diagnostic
+on: {push: {branches: [diagnostic]}}
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          Q='https://musicbrainz.org/ws/2/recording?fmt=json&limit=10&query=recording%3A%28%22alley%22+AND+%22oop%22%29+AND+artist%3A%28%22chris%22+AND+%22patrick%22%29'
+          L='https://musicbrainz.org/ws/2/recording/2333d832-6216-45b7-b3eb-f1780b654073?fmt=json&inc=releases+artists'
+          B='https://musicbrainz.org/ws/2/artist/48612eb3-0bb7-449a-9b82-91ef81bc0e79?fmt=json'
+          UA='Sillon/0.5 ( https://github.com/AurelienMendes/lecteur-musique )'
+          t() { curl -s -o /tmp/o -D /tmp/h -w "$1 %{http_code} %{time_total}s http%{http_version}\n" -A "$2" "$3"; }
+          for i in 1 2 3 4 5 6 7 8 9 10; do t recherche "$UA" "$Q"; sleep 2; t fiche "$UA" "$L"; sleep 2; t artiste "$UA" "$B"; sleep 2; done
+          echo "--- entetes"; cat /tmp/h
+          t recherche "$UA" "$Q"; cat /tmp/h; head -c 300 /tmp/o; echo
+          echo "--- autres sources"
+          g() { echo "## $1"; curl -s -A "$UA" "$1" | head -c 1500 | sed -E 's/"(plainLyrics|syncedLyrics)":"[^"]*"?/"\1":"-"/g'; echo; }
+          g 'https://www.theaudiodb.com/api/v1/json/123/searchtrack.php?s=Chris%20Patrick&t=Alley%20Oop'
+          g 'https://www.theaudiodb.com/api/v1/json/123/searchtrack.php?s=Pochy%20y%20Su%20Cocoband&t=Ya%20Se%20Me%20Olvido%20Tu%20Nombre'
