@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -340,8 +341,9 @@ class Carnet extends ChangeNotifier {
         await t.delete(table);
         for (final l in s[table] as List? ?? const []) {
           final ligne = Map<String, Object?>.from(l as Map);
-          // Les images restent sur l'ancien téléphone.
-          if (table == 'infos') ligne['pochette'] = null;
+          // Sur un autre téléphone, les images n'existent pas : elles seront recherchées.
+          if (table == 'infos' && !File(ligne['pochette'] as String? ?? '').existsSync()) ligne['pochette'] = null;
+          if (table == 'etat' && ligne['nom'] == 'versionPochettes') continue;
           await t.insert(table, ligne);
         }
       }

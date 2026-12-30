@@ -11,6 +11,7 @@ Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première ve
 - Une seule question regroupe toutes les façons de lire un titre.
 - Les autres noms d'un artiste sont reconnus (« Pochy Familia y su Coco Band » et « Pochy y su
   Cocoband »).
+- Restaurer une sauvegarde ne fait plus perdre les pochettes.
 - La recherche manuelle dit clairement si un serveur est saturé ou si le morceau est inconnu.
 
 ## 0.5.0

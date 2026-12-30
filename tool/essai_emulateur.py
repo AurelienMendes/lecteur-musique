@@ -79,6 +79,7 @@ def ecran():
 
 def trouver(texte, attente=20):
     fin = time.time() + attente
+    cherche = texte.casefold()
     vus = []
     while True:
         noeuds = ecran()
@@ -87,8 +88,8 @@ def trouver(texte, attente=20):
         # Du plus précis au plus large : « Allow » avant « Allow Sillon to… », et le
         # morceau « Écume » avant son bouton « Options pour Écume ».
         ok = []
-        for test in (lambda v: v == texte, lambda v: v.startswith(texte), lambda v: texte in v):
-            ok = ok or [n for n, v in zip(noeuds, vus) if test(v)]
+        for test in (lambda v: v == cherche, lambda v: v.startswith(cherche), lambda v: cherche in v):
+            ok = ok or [n for n, v in zip(noeuds, vus) if test(v.casefold())]
         if ok:
             def aire(n):
                 a = list(map(int, re.findall(r"\d+", n.get("bounds"))))
@@ -337,6 +338,9 @@ time.sleep(1)
 toucher("Playlists")
 verifier(trouver("Route\n1 titre"), "la playlist et son morceau sont revenus")
 capture("12a-playlists")
+toucher("Bibliothèque")
+time.sleep(2)
+capture("12a-bibliotheque-restauree")
 toucher("Pour vous")
 capture("12b-pour-vous")
 toucher("Bilan du mois")
