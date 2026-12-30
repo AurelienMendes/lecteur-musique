@@ -19,9 +19,8 @@ import 'web.dart';
 class InfosEnLigne extends ChangeNotifier {
   InfosEnLigne(this._bibliotheque, this._carnet, this._reglages, this._web, {
     Future<String> Function()? dossierImages,
-    Duration rythme = const Duration(milliseconds: 1300),
-  })  : _rythme = rythme,
-        _dossierImages = dossierImages ?? (() async => p.join(await getDatabasesPath(), 'pochettes')) {
+    this._rythme = const Duration(milliseconds: 1300),
+  }) : _dossierImages = dossierImages ?? (() async => p.join(await getDatabasesPath(), 'pochettes')) {
     _bibliotheque.addListener(lancer);
     _reglages.addListener(lancer);
   }
