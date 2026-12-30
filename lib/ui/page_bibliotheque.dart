@@ -127,7 +127,7 @@ class _EnLigne extends StatelessWidget {
                 Text('Compléter les morceaux en ligne ?', style: theme.textTheme.bodyLarge),
                 Text(
                   "Pour trouver l'artiste, l'album, la pochette et les paroles manquants, Sillon envoie le titre, "
-                  "l'artiste et la durée à MusicBrainz et LRCLIB. Vos fichiers ne sont pas modifiés.",
+                  "l'artiste et la durée à MusicBrainz, TheAudioDB et LRCLIB. Vos fichiers ne sont pas modifiés.",
                   style: theme.textTheme.bodyMedium,
                 ),
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [

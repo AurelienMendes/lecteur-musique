@@ -7,13 +7,16 @@ import '../modeles.dart';
 
 /// Un album, ou une édition d'album, où figure le morceau. Tous n'ont pas de pochette.
 class Edition {
-  const Edition({this.album, this.sortie, this.groupe, this.annee, this.piste, this.rang = 0});
+  const Edition({this.album, this.sortie, this.groupe, this.audioDb, this.annee, this.piste, this.rang = 0});
 
   final String? album;
 
   /// Identifiants MusicBrainz de l'édition et de l'album.
   final String? sortie;
   final String? groupe;
+
+  /// Identifiant de l'album chez TheAudioDB, qui a parfois l'image quand les autres ne l'ont pas.
+  final String? audioDb;
   final int? annee;
   final int? piste;
 
@@ -62,7 +65,7 @@ List<Edition> editionsAEssayer(Iterable<Candidat> candidats, String? album) {
     ..sort((a, b) => ordre(a.$2) != ordre(b.$2) ? ordre(a.$2).compareTo(ordre(b.$2)) : a.$1.compareTo(b.$1));
   return [
     for (final (_, e) in tri)
-      if ((e.groupe ?? e.sortie) != null && vues.add(e.groupe ?? e.sortie)) e,
+      if ((e.groupe ?? e.sortie ?? e.audioDb) != null && vues.add(e.groupe ?? e.sortie ?? e.audioDb)) e,
   ];
 }
 
@@ -432,6 +435,37 @@ Candidat _candidat(Map<String, dynamic> r) {
     duree: r['length'] is int ? Duration(milliseconds: r['length'] as int) : null,
     editions: editions,
   );
+}
+
+/// Lit la réponse de TheAudioDB. Elle donne l'identifiant MusicBrainz de l'album, donc
+/// l'accès à sa pochette, même quand la recherche MusicBrainz est saturée.
+List<Candidat> lireAudioDb(Object? json) {
+  final liste = json is Map ? json['track'] : null;
+  if (liste is! List) return const [];
+  String? texte(Object? v) => v is String && v.trim().isNotEmpty && v != '0' ? v.trim() : null;
+  return [
+    for (final r in liste.whereType<Map<String, dynamic>>())
+      if ((texte(r['strTrack']), texte(r['strArtist'])) case (final titre?, final artiste?))
+        Candidat(
+          titre: titre,
+          artiste: artiste,
+          album: texte(r['strAlbum']),
+          groupe: texte(r['strMusicBrainzAlbumID']),
+          piste: int.tryParse('${r['intTrackNumber']}'),
+          duree: switch (int.tryParse('${r['intDuration']}')) {
+            final ms? when ms > 0 => Duration(milliseconds: ms),
+            _ => null,
+          },
+          editions: [
+            Edition(
+              album: texte(r['strAlbum']),
+              groupe: texte(r['strMusicBrainzAlbumID']),
+              audioDb: texte(r['idAlbum']),
+              piste: int.tryParse('${r['intTrackNumber']}'),
+            ),
+          ],
+        ),
+  ];
 }
 
 /// Les questions à poser à LRCLIB : par champs d'abord, car sa recherche libre fait

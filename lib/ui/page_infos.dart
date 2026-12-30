@@ -89,12 +89,17 @@ class _PageInfosState extends State<PageInfos> {
     try {
       final infos = Services.de(context).infos;
       // Une réponse de LRCLIB n'a pas d'image : on la cherche à partir des noms.
-      final trouvee = await infos.telechargerPochette(editionsAEssayer([c], c.album)) ??
-          await infos.chercherPochette(c.titre, c.artiste, c.duree ?? widget.morceau.duree, c.album);
+      ({String chemin, Edition edition})? trouvee;
+      try {
+        trouvee = await infos.telechargerPochette(editionsAEssayer([c], c.album));
+      } on HorsLigne {
+        // Les autres sources peuvent répondre.
+      }
+      trouvee ??= await infos.chercherPochette(c.titre, c.artiste, c.duree ?? widget.morceau.duree, c.album);
       image = trouvee?.chemin;
       if (image == null) message = 'Aucune pochette trouvée. Vous pouvez choisir une image.';
     } on HorsLigne {
-      message = 'Le serveur des pochettes est occupé. Enregistrez : elle arrivera plus tard, toute seule.';
+      message = 'Les serveurs de pochettes sont occupés. Enregistrez : elle arrivera plus tard, toute seule.';
     }
     if (!mounted) return;
     setState(() {

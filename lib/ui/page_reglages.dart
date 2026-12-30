@@ -131,7 +131,7 @@ class PageReglages extends StatelessWidget {
             subtitle: Text(
               infos.horsLigne
                   ? 'Pas de réponse : nouvel essai dans quelques minutes'
-                  : 'Envoie titre, artiste et durée à MusicBrainz et LRCLIB',
+                  : 'Titre, artiste et durée sont envoyés à MusicBrainz, TheAudioDB et LRCLIB, qui fournissent les infos',
             ),
             value: reglages.enLigne ?? false,
             onChanged: (v) => reglages.changer(() => reglages.enLigne = v),

@@ -2,7 +2,7 @@ name: sillon
 description: "Lecteur de musique locale, sans pub"
 publish_to: 'none'
 # Version visible. Chaque version a sa rubrique dans CHANGELOG.md.
-version: 0.4.1
+version: 0.5.0
 
 environment:
   sdk: ^3.14.3

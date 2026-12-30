@@ -2,6 +2,13 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.5.0
+
+- Pochettes : nouvelle source, TheAudioDB, utilisée en premier. Elles n'attendent plus que
+  MusicBrainz soit disponible.
+- Un morceau sans image reprend celle d'un autre morceau du même album.
+- Les morceaux encore sans pochette sont tous cherchés à nouveau.
+
 ## 0.4.1
 
 - Pochettes : quand MusicBrainz est occupé, l'appli réessaie jusqu'à obtenir une vraie réponse. Elle

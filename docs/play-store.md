@@ -26,3 +26,5 @@ Sillon lit la musique déjà présente sur votre téléphone. Pas de compte, pas
 5. MusicBrainz : contacter MetaBrainz pour l'offre commerciale avant toute monétisation.
 6. Justifier dans la Play Console le service « lecture multimédia » et l'accès aux réglages système.
 7. Test fermé demandé aux comptes personnels récents.
+8. TheAudioDB : ses conditions interdisent de publier sur un magasin d'applications avec la clé
+   gratuite. Prendre l'abonnement et remplacer la clé, ou retirer cette source ; citer la source.

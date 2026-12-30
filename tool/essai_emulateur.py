@@ -214,6 +214,15 @@ time.sleep(1)
 verifier(trouver("Get Lucky\nDaft Punk", 60), "un titre mal rangé est reconnu en ligne")
 shell("input swipe 500 900 500 1900 200")
 time.sleep(1)
+# Les pochettes ne doivent pas dépendre de MusicBrainz, souvent saturé.
+for _ in range(20):
+    pochettes = shell("logcat -d -s flutter | grep 'Pochette :'")
+    if "Random Access Memories" in pochettes:
+        break
+    time.sleep(5)
+print(pochettes)
+verifier("Random Access Memories" in pochettes, "une pochette arrive en ligne")
+time.sleep(2)
 capture("07b-infos-en-ligne")
 print(shell("logcat -d -s flutter | grep 'Web :' | tail -12"))
 shell("cmd connectivity airplane-mode enable")

@@ -20,6 +20,10 @@ class _SansImage extends Android {
 /// Répond comme les vrais services. Seul l'album « groupe-origine » a une image.
 class _FauxWeb extends Web {
   bool musicBrainzOccupe = false;
+
+  /// TheAudioDB connaît « Toxic » ; sinon il ne connaît rien.
+  bool audioDb = false;
+  String groupeAudioDb = 'groupe-origine';
   final adresses = <Uri>[];
 
   @override
@@ -29,6 +33,30 @@ class _FauxWeb extends Web {
     switch (adresse.host) {
       case 'coverartarchive.org':
         return adresse.path.contains('groupe-origine') ? Uint8List.fromList([1, 2, 3]) : null;
+      case 'images.exemple':
+        return Uint8List.fromList([4, 5, 6]);
+      case 'www.theaudiodb.com':
+        json = adresse.path.endsWith('album.php')
+            ? {
+                'album': [
+                  {'strAlbumThumb': 'https://images.exemple/toxic.jpg'},
+                ],
+              }
+            : {
+                'track': audioDb && adresse.queryParameters['t'] == 'Toxic'
+                    ? [
+                        {
+                          'strTrack': 'Toxic',
+                          'strArtist': 'Britney Spears',
+                          'strAlbum': 'In the Zone',
+                          'intDuration': '199573',
+                          'intTrackNumber': '6',
+                          'idAlbum': '42',
+                          'strMusicBrainzAlbumID': groupeAudioDb,
+                        },
+                      ]
+                    : null,
+              };
       case 'lrclib.net':
         json = adresse.queryParameters['track_name'] == 'toxic'
             ? [
@@ -151,6 +179,51 @@ void main() {
     await infos.lancer();
     verifier();
     expect(infos.horsLigne, isFalse);
+  });
+
+  test('MusicBrainz occupé : TheAudioDB donne la pochette tout de suite', () async {
+    web
+      ..musicBrainzOccupe = true
+      ..audioDb = true;
+    await chercher();
+    verifier();
+    expect(infos.horsLigne, isFalse);
+  });
+
+  test("sans image ailleurs, celle de TheAudioDB sert", () async {
+    web
+      ..musicBrainzOccupe = true
+      ..audioDb = true
+      ..groupeAudioDb = 'groupe-sans-image';
+    await chercher();
+    verifier();
+    expect(File(bibliotheque.morceaux.single.pochette!).readAsBytesSync(), [4, 5, 6]);
+  });
+
+  test('la pochette vient d’abord d’un autre morceau du même album', () async {
+    final voisine = File('${dossier.path}/voisine.jpg')..writeAsBytesSync([9]);
+    final voisin = Morceau(
+      id: 2,
+      titre: 'Everytime',
+      artiste: 'Britney Spears',
+      album: 'Greatest Hits: My Prerogative',
+      albumId: 2,
+      duree: const Duration(minutes: 3),
+      fichier: 'everytime.mp3',
+      taille: 20,
+      dossier: 'Music',
+      ajoute: DateTime(2026),
+    );
+    await carnet.noterInfos(
+      voisin.cle,
+      InfosMorceau(origine: OrigineInfos.manuel, pochette: voisine.path),
+    );
+    bibliotheque.charger([toxic, voisin]);
+    web.musicBrainzOccupe = true;
+    await chercher();
+    final m = bibliotheque.morceaux.firstWhere((m) => m.cle == toxic.cle);
+    expect((m.album, m.pochette), ('Greatest Hits: My Prerogative', voisine.path));
+    expect(web.adresses.where((a) => a.host == 'coverartarchive.org'), isEmpty);
   });
 
   test('un morceau reconnu sans pochette par une version précédente est repris', () async {
