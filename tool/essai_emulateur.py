@@ -26,6 +26,8 @@ MORCEAUX = [
     ("Download", "Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers.mp3", None, None, None, None, 369, None, None),
     ("Download", "CUISSE LA  -  WIPITIPITI  - Les Aiglons.mp3", None, None, None, None, 444, None, None),
     ("Download", "John Noseda - Climax [Moustache Records].mp3", None, None, None, None, 344, None, None),
+    ("Download", "Alley Oop (From the Movie GOAT).mp3", "Alley Oop (From the Movie GOAT)", "Chris Patrick", None, None, 184, None, None),
+    ("Download", "Pochy Familia Y Su Coco Band - Ya Se Me Olvido Tu Nombre (1995) [OficialMusicRD].mp3", None, None, None, None, 218, None, None),
     ("Download", "zebre.ogg", "Zèbre", "Oscar Lune", "Savane", 1, 150, None, None),
 ]
 
@@ -222,7 +224,16 @@ for _ in range(20):
     time.sleep(5)
 print(pochettes)
 verifier("Random Access Memories" in pochettes, "une pochette arrive en ligne")
-time.sleep(2)
+# Ces deux-là n'existent que chez MusicBrainz, qu'il faut relancer jusqu'à sa réponse.
+for _ in range(50):
+    pochettes = shell("logcat -d -s flutter | grep 'Pochette :'")
+    if "GOAT" in pochettes and "Cocoband" in pochettes:
+        break
+    time.sleep(5)
+print(pochettes)
+print(shell("logcat -d -s flutter | grep 'MusicBrainz :'"))
+verifier(trouver("Alley Oop\nChris Patrick", 20), "« From the Movie… » est reconnu")
+verifier("GOAT" in pochettes, "sa pochette arrive")
 capture("07b-infos-en-ligne")
 print(shell("logcat -d -s flutter | grep 'Web :' | tail -12"))
 shell("cmd connectivity airplane-mode enable")

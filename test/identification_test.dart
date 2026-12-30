@@ -93,14 +93,14 @@ void main() {
   });
 
   group('cas signalés par des utilisateurs', () {
-    void cas(String brut, String? artiste, Candidat attendu, {String? titre}) {
+    void cas(String brut, String? artiste, Candidat attendu, {String? titre, String? artisteCherche}) {
       test('$brut / $artiste', () {
         final n = noter(attendu, brut, artiste, duree);
         expect(n.sur, isTrue, reason: 'note ${n.valeur}');
         expect(titreFinal(attendu, brut), titre ?? attendu.titre);
         // La bonne question est posée parmi les premières.
         final pistes = hypotheses(brut, artiste).take(6).map((h) => (simplifier(h.titre), simplifier(h.artiste ?? '')));
-        expect(pistes, contains((simplifier(attendu.titre), simplifier(attendu.artiste))));
+        expect(pistes, contains((simplifier(attendu.titre), simplifier(artisteCherche ?? attendu.artiste))));
       });
     }
 
@@ -110,6 +110,31 @@ void main() {
         titre: 'Toxic (Extended Version)');
     cas('CUISSE LA  -  WIPITIPITI  - Les Aiglons', null, c('Cuisse la', 'Les Aiglons', ecart: 60));
     cas('John Noseda - Climax [Moustache Records]', null, c('Climax', 'John Noseda'));
+
+    const pochy = Candidat(
+      titre: 'Ya se me olvidó tu nombre',
+      artiste: 'Pochy y su Cocoband',
+      alias: ['Cocoband', 'Pochy Familia y su Coco Band'],
+      duree: Duration(seconds: 218),
+    );
+    cas('Pochy Familia Y Su Coco Band - Ya Se Me Olvido Tu Nombre (1995) [OficialMusicRD]', null, pochy,
+        artisteCherche: 'Pochy Familia Y Su Coco Band');
+
+    test("la question à MusicBrainz n'exige qu'un mot de l'artiste", () {
+      final q = questionMusicBrainz(
+        hypotheses('Pochy Familia Y Su Coco Band - Ya Se Me Olvido Tu Nombre (1995) [OficialMusicRD]', null)
+            .take(1)
+            .toList(),
+        duree,
+      );
+      expect(
+        q,
+        '(recording:("ya" AND "se" AND "me" AND "olvido" AND "tu" AND "nombre") '
+        'AND artist:("pochy" OR "familia" OR "coco" OR "band"))',
+      );
+      expect(questionMusicBrainz([(titre: 'Seul', artiste: null)], const Duration(seconds: 100)),
+          '(recording:("seul") AND dur:[96000 TO 104000])');
+    });
 
     Candidat angel(String artiste, int secondes, [String titre = 'Sorry Angel']) =>
         Candidat(titre: titre, artiste: artiste, album: 'Love on the Beat', duree: Duration(seconds: secondes));

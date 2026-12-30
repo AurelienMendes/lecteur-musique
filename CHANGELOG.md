@@ -2,6 +2,17 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.6.0
+
+- Recherche en ligne bien plus fiable : quand MusicBrainz est saturé, il refuse une demande puis
+  accepte la suivante. L'appli insiste maintenant au rythme qu'il demande, au lieu d'abandonner.
+- Les pochettes en attente arrivent vraiment : elles passaient toujours après les morceaux non
+  reconnus et n'avaient jamais leur tour.
+- Une seule question regroupe toutes les façons de lire un titre.
+- Les autres noms d'un artiste sont reconnus (« Pochy Familia y su Coco Band » et « Pochy y su
+  Cocoband »).
+- La recherche manuelle dit clairement si un serveur est saturé ou si le morceau est inconnu.
+
 ## 0.5.0
 
 - Pochettes : nouvelle source, TheAudioDB, utilisée en premier. Elles n'attendent plus que

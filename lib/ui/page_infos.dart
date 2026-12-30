@@ -61,10 +61,13 @@ class _PageInfosState extends State<PageInfos> {
       if (!mounted) return;
       setState(() {
         _candidats = trouves;
-        if (trouves.isEmpty) {
+        if (trouves.isEmpty && !complet) {
+          _message = 'MusicBrainz est saturé et les autres sources ne connaissent pas ce morceau. '
+              'Relancez dans une minute.';
+        } else if (trouves.isEmpty) {
           _message = "Aucune réponse. Corrigez le titre ou l'artiste, puis relancez.";
         } else if (!complet) {
-          _message = 'MusicBrainz est occupé : réponses sans pochette. Relancez plus tard pour en avoir plus.';
+          _message = 'MusicBrainz est saturé : il manque peut-être des réponses. Relancez pour en avoir plus.';
         }
       });
     } on HorsLigne {
@@ -190,7 +193,13 @@ class _PageInfosState extends State<PageInfos> {
             ]),
           ),
         ]),
-        if (_cherche) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
+        if (_cherche) ...[
+          const SizedBox(height: 16),
+          const LinearProgressIndicator(),
+          const SizedBox(height: 8),
+          Text('Recherche en cours. Jusqu’à 30 secondes quand les serveurs sont chargés.',
+              style: theme.textTheme.bodyMedium),
+        ],
         if (_message case final message?)
           Padding(padding: const EdgeInsets.only(top: 16), child: Text(message, style: theme.textTheme.bodyMedium)),
         if (_candidats.isNotEmpty) ...[

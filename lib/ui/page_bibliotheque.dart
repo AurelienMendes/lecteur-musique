@@ -144,6 +144,13 @@ class _EnLigne extends StatelessWidget {
             ),
           );
         }
+        if (infos.enCours && infos.restants == 0 && infos.pochettesEnAttente > 0) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text('Recherche des pochettes : encore ${infos.pochettesEnAttente}',
+                style: theme.textTheme.bodyMedium),
+          );
+        }
         if (infos.restants == 0) {
           final n = morceauxAVerifier(bibliotheque, carnet).length;
           if (n == 0) return const SizedBox.shrink();

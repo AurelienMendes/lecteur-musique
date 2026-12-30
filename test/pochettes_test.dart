@@ -21,13 +21,16 @@ class _SansImage extends Android {
 class _FauxWeb extends Web {
   bool musicBrainzOccupe = false;
 
+  /// Refus « réessayez dans 1 seconde » avant la première réponse.
+  int refus = 0;
+
   /// TheAudioDB connaît « Toxic » ; sinon il ne connaît rien.
   bool audioDb = false;
   String groupeAudioDb = 'groupe-origine';
   final adresses = <Uri>[];
 
   @override
-  Future<Uint8List?> octets(Uri adresse) async {
+  Future<Uint8List?> octets(Uri adresse, {bool insister = true}) async {
     adresses.add(adresse);
     final Object json;
     switch (adresse.host) {
@@ -70,10 +73,11 @@ class _FauxWeb extends Web {
             : <Object>[];
       default:
         if (musicBrainzOccupe) throw const HorsLigne();
+        if (refus-- > 0) throw const Sature(Duration.zero);
         // MusicBrainz ne connaît pas de « Toxic (Extended Version) ».
         json = {
           'recordings': [
-            if (!adresse.queryParameters['query']!.contains('extended'))
+            if (adresse.queryParameters['query']!.contains('recording:("toxic") AND artist:'))
               {
                 'title': 'Toxic',
                 'length': 199000,
@@ -138,7 +142,8 @@ void main() {
   /// À appeler une fois les données prêtes : ensuite, tout changement lance la recherche.
   Future<void> chercher() {
     final reglages = Reglages(carnet)..enLigne = true;
-    infos = InfosEnLigne(bibliotheque, carnet, reglages, web, dossierImages: () async => dossier.path);
+    infos = InfosEnLigne(bibliotheque, carnet, reglages, web,
+        dossierImages: () async => dossier.path, rythme: const Duration(milliseconds: 1));
     return infos.lancer();
   }
 
@@ -179,6 +184,39 @@ void main() {
     await infos.lancer();
     verifier();
     expect(infos.horsLigne, isFalse);
+  });
+
+  test('MusicBrainz refuse douze fois puis répond : on a insisté', () async {
+    web.refus = 12;
+    await chercher();
+    verifier();
+    expect(infos.horsLigne, isFalse);
+  });
+
+  test('une pochette en attente passe avant un morceau introuvable', () async {
+    final inconnu = Morceau(
+      id: 3,
+      titre: 'Aaa introuvable',
+      artiste: Morceau.artisteInconnu,
+      album: 'Download',
+      albumId: 1,
+      duree: const Duration(minutes: 3),
+      fichier: 'aaa.mp3',
+      taille: 30,
+      dossier: 'Download',
+      ajoute: DateTime(2026),
+    );
+    bibliotheque.charger([inconnu, toxic]);
+    web.musicBrainzOccupe = true;
+    await chercher();
+    expect(infos.pochettesEnAttente, 1);
+
+    // MusicBrainz ne répond qu'une fois : c'est la pochette qui en profite.
+    web.musicBrainzOccupe = false;
+    infos.oublierPannes();
+    await infos.lancer();
+    expect(infos.pochettesEnAttente, 0);
+    expect(bibliotheque.morceaux.firstWhere((m) => m.cle == toxic.cle).pochette, isNotNull);
   });
 
   test('MusicBrainz occupé : TheAudioDB donne la pochette tout de suite', () async {

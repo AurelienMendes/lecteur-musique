@@ -36,6 +36,7 @@ class Candidat {
     this.piste,
     this.duree,
     this.editions = const [],
+    this.alias = const [],
   });
 
   final String titre;
@@ -51,6 +52,9 @@ class Candidat {
 
   /// Toutes les éditions connues, la préférée en premier.
   final List<Edition> editions;
+
+  /// Autres noms de l'artiste : « Pochy Familia y su Coco Band » pour « Pochy y su Cocoband ».
+  final List<String> alias;
 }
 
 /// Où chercher la pochette : l'album affiché d'abord, puis les albums d'origine, puis le
@@ -284,7 +288,7 @@ Note noter(Candidat c, String titreBrut, String? artisteBrut, Duration duree) {
   var rangLecture = 0;
   for (final (i, h) in hypotheses(titreBrut, artisteBrut).indexed) {
     final t = max(ressemblance(titre, h.titre), ressemblance(c.titre, h.titre));
-    final a = h.artiste == null ? 0.0 : ressemblanceArtistes(c.artiste, h.artiste!);
+    final a = h.artiste == null ? 0.0 : [c.artiste, ...c.alias].map((n) => ressemblanceArtistes(n, h.artiste!)).reduce(max);
     if (t * .6 + a * .4 > meilleurTitre * .6 + meilleurArtiste * .4) {
       (meilleurTitre, meilleurArtiste) = (t, a);
       rangLecture = i;
@@ -385,6 +389,27 @@ List<Note> classer(
       .toList();
 }
 
+const _motsCreux = {'the', 'and', 'et', 'y', 'e', 'su', 'de', 'la', 'le', 'les', 'los', 'el', 'das', 'der', 'die', 'of'};
+
+/// Une seule question à MusicBrainz pour toutes les lectures du titre. Tous les mots du
+/// titre sont exigés ; un seul mot de l'artiste suffit, car son nom s'écrit de bien des
+/// façons. Le tri des réponses se fait ensuite, dans [classer].
+String questionMusicBrainz(List<Hypothese> pistes, Duration duree) {
+  String mots(Iterable<String> m, String lien) => '(${m.map((x) => '"$x"').join(' $lien ')})';
+  return [
+    for (final h in pistes)
+      if (_mots(h.titre).isNotEmpty)
+        [
+          'recording:${mots(_mots(h.titre), 'AND')}',
+          if (h.artiste case final a?)
+            'artist:${mots(_mots(a).difference(_motsCreux).isEmpty ? _mots(a) : _mots(a).difference(_motsCreux), 'OR')}'
+          // Un titre seul : la durée évite d'être noyé sous les homonymes.
+          else if (duree > Duration.zero)
+            'dur:[${max(0, duree.inMilliseconds - 4000)} TO ${duree.inMilliseconds + 4000}]',
+        ].join(' AND '),
+  ].map((q) => '($q)').join(' OR ');
+}
+
 /// Lit la réponse de MusicBrainz et choisit, pour chaque enregistrement, l'album
 /// d'origine plutôt qu'une compilation.
 List<Candidat> lireMusicBrainz(Object? json) {
@@ -434,6 +459,11 @@ Candidat _candidat(Map<String, dynamic> r) {
     piste: e?.piste,
     duree: r['length'] is int ? Duration(milliseconds: r['length'] as int) : null,
     editions: editions,
+    alias: [
+      if ((r['artist-credit'] as List? ?? const []).length == 1)
+        for (final a in (((r['artist-credit'] as List).first as Map)['artist'] as Map?)?['aliases'] as List? ?? const [])
+          if ((a as Map)['name'] case final String nom) nom,
+    ],
   );
 }
 

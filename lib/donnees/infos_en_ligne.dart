@@ -17,8 +17,11 @@ import 'web.dart';
 /// saturé, ce qui est fréquent ; LRCLIB prend le relais sur les titres mal rangés, ou quand
 /// MusicBrainz ne répond pas.
 class InfosEnLigne extends ChangeNotifier {
-  InfosEnLigne(this._bibliotheque, this._carnet, this._reglages, this._web, {Future<String> Function()? dossierImages})
-      : _dossierImages = dossierImages ?? (() async => p.join(await getDatabasesPath(), 'pochettes')) {
+  InfosEnLigne(this._bibliotheque, this._carnet, this._reglages, this._web, {
+    Future<String> Function()? dossierImages,
+    Duration rythme = const Duration(milliseconds: 1300),
+  })  : _rythme = rythme,
+        _dossierImages = dossierImages ?? (() async => p.join(await getDatabasesPath(), 'pochettes')) {
     _bibliotheque.addListener(lancer);
     _reglages.addListener(lancer);
   }
@@ -29,9 +32,12 @@ class InfosEnLigne extends ChangeNotifier {
   final Web _web;
   final Future<String> Function() _dossierImages;
 
+  /// Écart entre deux requêtes à MusicBrainz, qui en accepte une par seconde.
+  final Duration _rythme;
+
   bool _enCours = false;
   Timer? _relance;
-  DateTime _derniereRequete = DateTime(0);
+  DateTime _prochainCreneau = DateTime(0);
   DateTime _reessayer = DateTime(0);
   final _complets = <String>{};
 
@@ -39,10 +45,15 @@ class InfosEnLigne extends ChangeNotifier {
   /// bloquer les autres, et repris au passage suivant.
   final _reportes = <String>{};
 
-  /// Après une panne de MusicBrainz, on s'en passe quelques minutes.
+  /// Après une vraie panne de MusicBrainz, on s'en passe un moment.
   DateTime _musicBrainzEnPanne = DateTime(0);
   DateTime _audioDbEnPanne = DateTime(0);
   DateTime _derniereAudioDb = DateTime(0);
+
+  /// Pochettes encore à trouver pour des morceaux déjà reconnus.
+  int get pochettesEnAttente => _aIllustrer.length;
+
+  bool get enCours => _enCours;
 
   /// Morceaux encore à chercher ; 0 quand rien ne tourne.
   int restants = 0;
@@ -55,6 +66,9 @@ class InfosEnLigne extends ChangeNotifier {
     _enCours = true;
     try {
       await _oublierAnciensEchecs();
+      // Les pochettes en attente d'abord : les morceaux non reconnus sont repris à chaque
+      // passage et leur prendraient toujours la place.
+      await _chercherPochettes();
       while (_reglages.enLigne ?? false) {
         final aFaire = _bibliotheque.bruts
             .where((m) => !_carnet.infos.containsKey(m.cle) && !_complets.contains(m.cle) && !_reportes.contains(m.cle))
@@ -159,6 +173,7 @@ class InfosEnLigne extends ChangeNotifier {
     await _reprendreSansPochette();
     var pannes = 0;
     for (final cle in _aIllustrer) {
+      notifyListeners();
       final i = _carnet.infos[cle];
       final m = _bibliotheque.parCle(cle);
       final brut = _bibliotheque.brut(cle);
@@ -204,7 +219,7 @@ class InfosEnLigne extends ChangeNotifier {
   /// Les versions précédentes abandonnaient trop tôt : on remet tous les morceaux
   /// reconnus sans pochette dans la liste, une fois.
   Future<void> _reprendreSansPochette() async {
-    const version = 2;
+    const version = 3;
     if (_carnet.lireEtat('versionPochettes') == version) return;
     await _carnet.ecrireEtat(_sansPochette, {
       ..._aIllustrer,
@@ -216,7 +231,7 @@ class InfosEnLigne extends ChangeNotifier {
 
   /// La recherche a progressé : on redonne leur chance aux morceaux non trouvés avant.
   Future<void> _oublierAnciensEchecs() async {
-    const version = 3;
+    const version = 4;
     if (_carnet.lireEtat('versionRecherche') == version) return;
     final echecs = [
       for (final MapEntry(:key, :value) in _carnet.infos.entries)
@@ -235,21 +250,25 @@ class InfosEnLigne extends ChangeNotifier {
   /// classées. `complet` est faux si MusicBrainz n'a pas répondu.
   Future<({List<Note> notes, bool complet})> identifier(String titre, String? artiste, Duration duree) async {
     final candidats = <Candidat>[];
-    final faites = <String>{};
     var complet = true;
     List<Note> notes({bool fini = false}) => classer(candidats, titre, artiste, duree, complet: fini && complet);
     bool trouve() => notes().firstOrNull?.sur ?? false;
-    String repere(Hypothese h) => simplifier('${h.titre} | ${h.artiste ?? ''}');
 
-    final pistes = hypotheses(titre, artiste);
+    final pistes = hypotheses(titre, artiste).take(8).toList();
     try {
-      for (final h in pistes.take(6)) {
-        faites.add(repere(h));
-        candidats.addAll(await _musicBrainz(h, duree));
-        if (trouve()) return (notes: notes(), complet: true);
-      }
+      candidats.addAll(await _musicBrainz(pistes, duree));
+      if (trouve()) return (notes: notes(), complet: true);
     } on HorsLigne {
       complet = false;
+    }
+
+    try {
+      for (final h in pistes.where((h) => h.artiste != null).take(2)) {
+        candidats.addAll(await _audioDb(h));
+        if (trouve()) return (notes: notes(), complet: complet);
+      }
+    } on HorsLigne {
+      // Source d'appoint : on fait sans.
     }
 
     try {
@@ -266,8 +285,9 @@ class InfosEnLigne extends ChangeNotifier {
     final sur = notes().where((n) => n.sur).firstOrNull?.candidat;
     if (complet && sur != null) {
       final h = (titre: sur.titre, artiste: sur.artiste);
+      final posee = pistes.any((x) => simplifier('${x.titre}|${x.artiste}') == simplifier('${h.titre}|${h.artiste}'));
       try {
-        if (faites.add(repere(h))) candidats.addAll(await _musicBrainz(h));
+        if (!posee) candidats.addAll(await _musicBrainz([h]));
       } on HorsLigne {
         complet = false;
       }
@@ -275,34 +295,39 @@ class InfosEnLigne extends ChangeNotifier {
     return (notes: notes(fini: true), complet: complet);
   }
 
-  Future<List<Candidat>> _musicBrainz(Hypothese h, [Duration duree = Duration.zero]) async {
-    if (DateTime.now().isBefore(_musicBrainzEnPanne)) throw const HorsLigne();
-    // Une requête par seconde au plus.
-    final attente = _derniereRequete.add(const Duration(milliseconds: 1300)).difference(DateTime.now());
-    if (attente > Duration.zero) await Future<void>.delayed(attente);
-    _derniereRequete = DateTime.now();
-    // Tous les mots, dans n'importe quel ordre ; [simplifier] retire les signes que la
-    // recherche interpréterait.
-    String champ(String nom, String v) => '$nom:(${simplifier(v).split(' ').map((m) => '"$m"').join(' AND ')})';
-    final Object? json;
-    try {
-      json = await _web.json(Uri.https('musicbrainz.org', '/ws/2/recording', {
-        'query': [
-          champ('recording', h.titre),
-          if (h.artiste case final a?)
-            champ('artist', a)
-          // Un titre seul : la durée évite d'être noyé sous les homonymes.
-          else if (duree > Duration.zero)
-            'dur:[${duree.inMilliseconds - 4000} TO ${duree.inMilliseconds + 4000}]',
-        ].join(' AND '),
-        'fmt': 'json',
-        'limit': '40',
-      }));
-    } on HorsLigne {
-      _musicBrainzEnPanne = DateTime.now().add(const Duration(minutes: 3));
-      rethrow;
+  /// Quand il est chargé, MusicBrainz refuse au hasard la plupart des recherches et demande
+  /// de réessayer une seconde plus tard. On insiste donc, à son rythme.
+  Future<List<Candidat>> _musicBrainz(List<Hypothese> pistes, [Duration duree = Duration.zero]) async {
+    final adresse = Uri.https('musicbrainz.org', '/ws/2/recording', {
+      'query': questionMusicBrainz(pistes, duree),
+      'fmt': 'json',
+      'limit': '50',
+    });
+    for (var essai = 1; essai <= 20; essai++) {
+      if (DateTime.now().isBefore(_musicBrainzEnPanne)) throw const HorsLigne();
+      await _attendreCreneau();
+      try {
+        final json = await _web.json(adresse, insister: false);
+        if (essai > 1) debugPrint('MusicBrainz : réponse au $essaiᵉ essai');
+        return lireMusicBrainz(json);
+      } on Sature catch (e) {
+        if (e.attente > _rythme) _prochainCreneau = DateTime.now().add(e.attente);
+      } on HorsLigne {
+        break;
+      }
     }
-    return lireMusicBrainz(json);
+    debugPrint('MusicBrainz : pas de réponse');
+    _musicBrainzEnPanne = DateTime.now().add(const Duration(minutes: 1));
+    throw const HorsLigne();
+  }
+
+  /// Réserve la prochaine place, y compris quand une recherche manuelle et la recherche
+  /// automatique tournent ensemble.
+  Future<void> _attendreCreneau() async {
+    final maintenant = DateTime.now();
+    final creneau = _prochainCreneau.isAfter(maintenant) ? _prochainCreneau : maintenant;
+    _prochainCreneau = creneau.add(_rythme);
+    if (creneau.isAfter(maintenant)) await Future<void>.delayed(creneau.difference(maintenant));
   }
 
   /// La pochette d'un autre morceau du même album, déjà sur le téléphone.
@@ -330,14 +355,15 @@ class InfosEnLigne extends ChangeNotifier {
     String? album,
   ]) async {
     var panne = false;
-    for (final source in <Future<List<Candidat>> Function(Hypothese)>[_audioDb, _musicBrainz]) {
+    final pistes = hypotheses(titre, artiste).where((h) => h.artiste != null).take(6).toList();
+    for (final question in [
+      for (final h in pistes.take(2)) () => _audioDb(h),
+      () => _musicBrainz(pistes),
+    ]) {
       try {
-        for (final h in hypotheses(titre, artiste).take(4)) {
-          if (h.artiste == null) continue;
-          final surs = classer(await source(h), titre, artiste, duree).where((n) => n.sur).map((n) => n.candidat);
-          final image = await telechargerPochette(editionsAEssayer(surs, album));
-          if (image != null) return image;
-        }
+        final surs = classer(await question(), titre, artiste, duree).where((n) => n.sur).map((n) => n.candidat);
+        final image = await telechargerPochette(editionsAEssayer(surs, album));
+        if (image != null) return image;
       } on HorsLigne {
         panne = true;
       }
