@@ -5,7 +5,10 @@ Vérifie surtout ce que les tests Flutter ne voient pas : la musique continue da
 une autre appli, écran éteint, appli balayée et en mode avion.
 Utilisation : essai_emulateur.py fichier.apk dossier_captures
 """
+import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -469,14 +472,23 @@ verifier(trouver("Enfants", 5), "la chanson de dessin animé est dans Enfants")
 toucher("Zouk et kompa")
 time.sleep(1)
 capture("17-un-style")
-micro = subprocess.Popen("exec parec -d essai.monitor --format=s16le --rate=22050 --channels=1 > son.raw", shell=True)
+# Le même adb que l'essai : un autre relancerait le serveur.
+micro = subprocess.Popen(["scrcpy/scrcpy", "--no-window", "--no-playback", "--require-audio", "--audio-codec=raw",
+                          "--record=son.wav"], env={**os.environ, "ADB": shutil.which("adb")},
+                         stdout=open("scrcpy.log", "w"), stderr=subprocess.STDOUT)
+time.sleep(6)
 toucher("Lire")
 shell("input keyevent HOME")
 for _ in range(40):
     time.sleep(5)
     if "retrouvé" in journal("Transition :"):
         break
-micro.terminate()
+micro.send_signal(signal.SIGINT)
+try:
+    micro.wait(20)
+except subprocess.TimeoutExpired:
+    micro.kill()
+print(open("scrcpy.log").read()[-1500:])
 trace = journal("Transition :") + "\n" + journal("Rythme :")
 print(trace)
 print(shell("logcat -d -s Sillon | tail -5"))
@@ -485,6 +497,9 @@ print(shell("logcat -d -s Sillon | tail -5"))
 def ecouter():
     """Dans ce que l'appli a vraiment joué : combien de temps les deux caisses sonnent-elles ensemble ?"""
     import numpy as np
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "son.wav", "-f", "s16le", "-ar", "22050", "-ac", "1", "son.raw"])
+    if not os.path.exists("son.raw"):
+        return print("Rien d'enregistré : mixage non vérifié")
     x = np.fromfile("son.raw", np.int16).astype(float) / 32768
     print(f"Enregistré : {len(x) / 22050:.0f} s, niveau {np.abs(x).max() if len(x) else 0:.2f}")
     if len(x) < 22050 * 60 or np.abs(x).max() < .01:
@@ -504,9 +519,9 @@ def ecouter():
     a, b = bloc[:, 0] > .35, bloc[:, 1] > .35
     verifier(a.any() and b.any(), "les deux morceaux sont dans l'enregistrement")
     verifier((a & b).sum() <= 2, "jamais deux basses ensemble, dans le son enregistré")
-    debut = max(0, int(np.argmax(b)) * 4 * 3 // 5 - 20)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", "22050", "-ac", "1", "-ss", str(debut), "-t", "45",
-                    "-i", "son.raw", "-b:a", "128k", "captures/mixage.mp3"], check=False)
+    debut = max(0, int(np.argmax(b) * 2.4) - 20)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(debut), "-t", "45", "-i", "son.wav", "-b:a", "192k",
+                    "captures/mixage.mp3"], check=False)
 
 
 ecouter()

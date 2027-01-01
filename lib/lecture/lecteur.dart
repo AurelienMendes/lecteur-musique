@@ -600,7 +600,10 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       }
       if (tour != _tour) return;
       await _appliquerEffets();
-      if (tour == _tour && plan.superpose) await _doser(renfort, 0);
+      if (tour == _tour && plan.superpose) {
+        final gain = await _doser(renfort, 0);
+        debugPrint('Transition : basses du suivant retenues, gain ${gain?.toStringAsFixed(1)} dB');
+      }
     } on Object catch (e) {
       debugPrint('Transition impossible : $e');
       // L'enchaînement normal prendra le relais.
