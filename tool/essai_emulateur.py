@@ -223,7 +223,10 @@ shell("wm dismiss-keyguard")
 # Recherche en ligne, avec un titre mal rangé. LRCLIB suffit si MusicBrainz est occupé.
 shell(f"am start -W -n {PAQUET}/.MainActivity")
 time.sleep(3)
-toucher("Compléter")
+for _ in range(4):
+    toucher("Compléter")
+    if not trouver("Compléter les morceaux en ligne", 1):
+        break
 verifier(trouver("Climax\nJohn Noseda", 180), "un titre avec son label est reconnu en ligne")
 verifier(trouver("Cuisse la\nLes Aiglons", 60), "un nom en trois parties est reconnu en ligne")
 shell("input swipe 500 1500 500 900 300")
@@ -405,9 +408,10 @@ def rythme(fichier, titre, bpm, debut, duree, grave, tonique):
     f = 44100
     hasard = random.Random(bpm)
     son = [hasard.gauss(0, .01) if debut <= i / f < duree - 2 else 0.0 for i in range(duree * f)]
-    # Une note pure, qui s'éteint doucement : ses voisines restent vides dans le spectre.
+    # Une note pure : on reconnaît chaque caisse dans le mélange.
     n = f // 4
-    caisse = [math.sin(2 * math.pi * grave * i / f) * math.sin(math.pi * i / n) ** 2 * .7 for i in range(n)]
+    caisse = [math.sin(2 * math.pi * grave * i / f) * min(1, i / 200) * math.exp(-i / f / .07) * .7
+              for i in range(n)]
     claire = [hasard.gauss(0, .3) * math.exp(-i / f / .05) for i in range(f // 6)]
     charley = [hasard.gauss(0, .1) * math.exp(-i / f / .015) for i in range(f // 16)]
     croche = 0
@@ -518,7 +522,7 @@ def ecouter():
     for i in range(0, len(e), 4):
         print(f"{i * .6:5.0f} s  1re caisse {e[i:i + 4, 0].max():.2f}  2e caisse {e[i:i + 4, 1].max():.2f}")
     bloc = np.array([e[i:i + 4].max(0) for i in range(0, len(e) - 3, 4)])
-    a, b = bloc[:, 0] > .35, bloc[:, 1] > .35
+    a, b = bloc[:, 0] > .3, bloc[:, 1] > .3
     verifier(a.any() and b.any(), "les deux morceaux sont dans l'enregistrement")
     verifier((a & b).sum() <= 2, "jamais deux basses ensemble, dans le son enregistré")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "son.wav", "-b:a", "128k", "captures/mixage.mp3"], check=False)

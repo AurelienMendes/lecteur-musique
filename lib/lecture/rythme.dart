@@ -382,7 +382,7 @@ Pulsation _pulsation(
   }
   final sommets = [for (final n in notes) n.reduce(max)];
   final plusHaut = sommets.reduce(max) + 1e-9, plusFort = appuis.reduce(max) + 1e-9;
-  final fort = _plusGrand([for (var k = 0; k < 4; k++) appuis[k] / plusFort + sommets[k] / plusHaut]);
+  final fort = _plusGrand([for (var k = 0; k < 4; k++) appuis[k] / plusFort + 2 * sommets[k] / plusHaut]);
   final milieu = ([...notes[fort]]..sort());
   final net = sommets[fort] > 1.5 * (milieu[3] + milieu[4]) / 2 && sommets[fort] > .5;
   return (fort, net ? _plusGrand(notes[fort]) : null);
