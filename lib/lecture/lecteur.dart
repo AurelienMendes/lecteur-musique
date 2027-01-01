@@ -431,6 +431,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   /// Ce qui est prévu pour le prochain passage, en clair.
   final prochainPassage = ValueNotifier<String?>(null);
   bool _planEnCours = false;
+  DateTime _planDepuis = DateTime(0);
   bool _renfortPret = false;
   Timer? _declencheur;
 
@@ -469,9 +470,12 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       // Sans attendre les mesures : on a pu sauter directement à la fin du morceau.
       final provisoire = _sansMesure(suivant);
       _plan = (de: ici, vers: suivant, comment: provisoire, sur: false);
+      _planDepuis = DateTime.now();
       prochainPassage.value = 'Prochain passage : mesure du tempo en cours';
     }
     if (!_plan!.sur && !_planEnCours) _prevoir(ici, suivant);
+    // Un tempo déjà mesuré arrive en un instant : on ne part pas sans lui.
+    if (!_plan!.sur && DateTime.now().difference(_planDepuis) < const Duration(seconds: 1)) return;
     var plan = _plan!.comment;
     if (plan == null) return;
     if (!_renfortPret && _declencheur == null) {
