@@ -122,11 +122,11 @@ void main() {
 
   test('tonalités : reconnues, et leur distance est celle de la roue des DJ', () {
     // Do majeur : do, mi, sol dominent ; la gamme complète, rien d'autre.
-    const gamme = [9.0, 0, 4, 0, 7, 4, 0, 8, 0, 4, 0, 3];
+    const gamme = <double>[9, 0, 4, 0, 7, 4, 0, 8, 0, 4, 0, 3];
     expect(trouverTonalite(gamme)!.nom, 'do majeur');
-    expect(trouverTonalite([for (var i = 0; i < 12; i++) gamme[(i - 7) % 12].toDouble()])!.nom, 'sol majeur');
+    expect(trouverTonalite([for (var i = 0; i < 12; i++) gamme[(i - 7) % 12]])!.nom, 'sol majeur');
     expect(trouverTonalite(List.filled(12, 1)), isNull);
-    const (domaj, lamin, solmaj, famaj, faDiese) = (Tonalite(0), Tonalite(21), Tonalite(7), Tonalite(5), Tonalite(6));
+    const domaj = Tonalite(0), lamin = Tonalite(21), solmaj = Tonalite(7), famaj = Tonalite(5), faDiese = Tonalite(6);
     expect(lamin.nom, 'la mineur');
     expect([domaj.ecart(domaj), domaj.ecart(lamin), domaj.ecart(solmaj), famaj.ecart(domaj)], [0, 1, 1, 1]);
     expect(faDiese.ecart(domaj), 6);
@@ -222,7 +222,7 @@ void main() {
 
   test('ordre DJ : tempos et tonalités voisins se suivent', () {
     final tempos = [140.0, 92, 120, 100, 131, 110];
-    expect(ordreDj([for (final b in tempos) fiche(b, ton: 0)]), [1, 3, 5, 2, 4, 0]);
+    expect(ordreDj([for (final b in tempos) fiche(b.toDouble(), ton: 0)]), [1, 3, 5, 2, 4, 0]);
     // À tempo égal, on suit la roue des tonalités : do, sol, ré, la.
     final tons = ordreDj([for (final t in [0, 2, 7, 9]) fiche(100, ton: t)]);
     expect(tons, anyOf([0, 2, 1, 3], [3, 1, 2, 0]));

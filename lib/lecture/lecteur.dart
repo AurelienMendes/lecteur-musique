@@ -546,7 +546,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       final b = await _rythmes.de(vers.contenu);
       // Le passage a pu commencer sans attendre la mesure.
       if (tour != _tour || courant.value != de || _plan == null || _renfortPret) return;
-      final cale = _auTempo && a != null && b != null ? 
+      final cale = _auTempo && a != null && b != null
           ? caler(a, b, _secondes(duree), _secondes(vers.contenu.duree), _reglages.mesures)
           : null;
       final comment = cale ?? _sansMesure(vers, a, b);
