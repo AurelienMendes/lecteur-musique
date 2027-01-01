@@ -197,7 +197,7 @@ String? styleWikidata(Object? noms, String description) {
     if (entites is Map)
       for (final e in entites.values)
         if (e case {'labels': final Map libelles})
-          if ((libelles['en'] ?? libelles['fr']) case {'value': final String v}) (v, 1),
+          if (libelles['en'] ?? libelles['fr'] case {'value': final String v}) (v, 1),
   ];
   final style = styleDesVotes(genres) ?? _style(description);
   final francophone = RegExp(r'\b(?:francais\w*|french|belge|belgian|quebecois\w*|suisse|swiss)\b').hasMatch(description);
