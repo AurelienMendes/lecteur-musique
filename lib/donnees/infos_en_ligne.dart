@@ -79,21 +79,30 @@ class InfosEnLigne extends ChangeNotifier {
         await _completer(aFaire.first);
       }
       await _chercherPochettes();
-      await _chercherStyles();
       if (_reportes.isNotEmpty || _aIllustrer.isNotEmpty) throw const HorsLigne();
       horsLigne = false;
+      try {
+        await _chercherStyles();
+      } on HorsLigne {
+        // Moins pressé que le reste : on n'affiche pas de panne pour ça.
+        _reprendrePlusTard();
+      }
     } on HorsLigne {
       // Repris dans 3 minutes, ou au retour dans l'appli.
       horsLigne = true;
-      _reessayer = DateTime.now().add(const Duration(minutes: 1));
-      _relance?.cancel();
-      _relance = Timer(const Duration(minutes: 3), lancer);
+      _reprendrePlusTard();
     } finally {
       _reportes.clear();
       _enCours = false;
       restants = 0;
       notifyListeners();
     }
+  }
+
+  void _reprendrePlusTard() {
+    _reessayer = DateTime.now().add(const Duration(minutes: 1));
+    _relance?.cancel();
+    _relance = Timer(const Duration(minutes: 3), lancer);
   }
 
   Future<void> _completer(Morceau m) async {
