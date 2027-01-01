@@ -225,7 +225,7 @@ void main() {
     expect(ordreDj([for (final b in tempos) fiche(b.toDouble(), ton: 0)]), [1, 3, 5, 2, 4, 0]);
     // À tempo égal, on suit la roue des tonalités : do, sol, ré, la.
     final tons = ordreDj([for (final t in [0, 2, 7, 9]) fiche(100, ton: t)]);
-    expect(tons, anyOf([0, 2, 1, 3], [3, 1, 2, 0]));
+    expect(tons, anyOf(equals([0, 2, 1, 3]), equals([3, 1, 2, 0])));
     // Les morceaux pas encore mesurés vont à la fin, sans en perdre un seul.
     expect(ordreDj([null, fiche(120), null, fiche(100), fiche(110)]), [3, 4, 1, 0, 2]);
     expect(ordreDj([]), isEmpty);

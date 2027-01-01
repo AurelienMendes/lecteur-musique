@@ -231,7 +231,7 @@ Enchainement? caler(Rythme a, Rythme b, double dureeA, double dureeB, int mesure
   final entree = e.tempsFort + rangB * e.mesure;
   // Mesures du sortant qui passent avant que le suivant entame un bloc.
   final avantBloc = e.phrase == null ? 0.0 : (e.phrase! - rangB) % 8 * e.mesure * (tempsA / tempsB) / mesureA;
-  final blocs = s.phrase != null && avantBloc == avantBloc.roundToDouble();
+  final blocs = s.phrase != null && (avantBloc - avantBloc.round()).abs() < .01;
 
   for (; nombre >= 2; nombre ~/= 2) {
     final limite = ((fin - nombre * mesureA - s.tempsFort) / mesureA).floor();
