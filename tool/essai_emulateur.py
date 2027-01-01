@@ -442,7 +442,7 @@ capture("16-styles")
 toucher("Zouk et kompa")
 time.sleep(1)
 capture("17-un-style")
-toucher("Cadence 100")
+toucher("Lire")
 shell("input keyevent HOME")
 for _ in range(30):
     time.sleep(5)
