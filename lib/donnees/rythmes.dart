@@ -17,7 +17,7 @@ class Rythmes {
   final _memoire = <String, Future<Rythme?>>{};
 
   /// À augmenter quand le calcul change : les anciennes mesures sont refaites.
-  static const _version = 2;
+  static const _version = 3;
 
   /// Morceaux dont le tempo reste à mesurer.
   final restants = ValueNotifier<int>(0);
@@ -30,6 +30,18 @@ class Rythmes {
   Future<Rythme?> _lancer(Morceau m, {required bool urgent}) {
     if (_memoire.length > 50) _memoire.clear();
     return _memoire.putIfAbsent(m.cle, () => _mesurer(m, urgent: urgent));
+  }
+
+  /// Les mesures déjà faites, sans en lancer de nouvelles.
+  Future<List<Rythme?>> connus(List<Morceau> morceaux) async {
+    final tous = await _carnet.lireRythmes();
+    return [
+      for (final m in morceaux)
+        switch (tous[m.cle]) {
+          {'version': _version, 'rythme': final Map<String, dynamic> r} => Rythme.depuis(r),
+          _ => null,
+        },
+    ];
   }
 
   /// Mesure tout à l'avance, sans se presser : une transition ne doit pas attendre.
@@ -66,6 +78,7 @@ class Rythmes {
           ? 'Rythme : aucun (${m.titre})'
           : 'Rythme : ${r.entree.bpm.toStringAsFixed(2)} (${r.entree.force.toStringAsFixed(2)}) puis '
               '${r.sortie.bpm.toStringAsFixed(2)} (${r.sortie.force.toStringAsFixed(2)}), '
+              '${r.tonalite?.nom ?? 'sans tonalité'}, blocs ${r.entree.phrase} et ${r.sortie.phrase}, '
               'son de ${r.debutSon.toStringAsFixed(2)} à ${r.finSon.toStringAsFixed(2)} s (${m.titre})');
       return r;
     } on Exception catch (e) {
@@ -79,6 +92,7 @@ class Rythmes {
     final attaques = brut['attaques']! as Float32List;
     final graves = brut['graves']! as Float32List;
     final volumes = brut['volumes']! as Float32List;
-    return Isolate.run(() => analyser(cadence, attaques, graves, volumes));
+    final hauteurs = [...brut['hauteurs']! as Float32List];
+    return Isolate.run(() => analyser(cadence, attaques, graves, volumes, hauteurs));
   }
 }

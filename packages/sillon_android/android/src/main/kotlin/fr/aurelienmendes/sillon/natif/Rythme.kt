@@ -100,8 +100,7 @@ object Rythme {
         private var somme = 0f
         private var compte = 0
 
-        private val cosinus = FloatArray(TAILLE / 2) { cos(2 * PI * it / TAILLE).toFloat() }
-        private val sinus = FloatArray(TAILLE / 2) { sin(2 * PI * it / TAILLE).toFloat() }
+        private val petit = Fourier(TAILLE)
         private val re = FloatArray(TAILLE)
         private val im = FloatArray(TAILLE)
         private val passes = Array(4) { FloatArray(TAILLE / 2) }
@@ -112,10 +111,26 @@ object Rythme {
         private val graves = Suite()
         private val volumes = Suite()
 
+        // Pour les notes, il faut une fenêtre bien plus longue : 0,4 s.
+        private val grand = Fourier(GRANDE)
+        private val grandeFenetre = FloatArray(GRANDE) { (0.5 - 0.5 * cos(2 * PI * it / (GRANDE - 1))).toFloat() }
+        private val long = FloatArray(GRANDE)
+        private val grandRe = FloatArray(GRANDE)
+        private val grandIm = FloatArray(GRANDE)
+        private val tranche = FloatArray(12)
+        private val hauteurs = FloatArray(12)
+        private var longRempli = 0
+
         fun ajouter(v: Float) {
             somme += v
             if (++compte < groupe) return
-            tampon[rempli++] = somme / groupe
+            val echantillon = somme / groupe
+            tampon[rempli++] = echantillon
+            long[longRempli++] = echantillon
+            if (longRempli == GRANDE) {
+                noter()
+                longRempli = 0
+            }
             somme = 0f
             compte = 0
             if (rempli < TAILLE) return
@@ -132,7 +147,7 @@ object Rythme {
                 re[i] = v * fenetre[i]
                 im[i] = 0f
             }
-            fourier()
+            petit.calculer(re, im)
             // Une attaque : de l'énergie qui n'était pas là 20 ms plus tôt.
             val avant = passes[images % 4]
             var toutes = 0f
@@ -150,10 +165,46 @@ object Rythme {
             volumes.ajouter(sqrt(energie / TAILLE))
         }
 
-        private fun fourier() {
+        /** Notes entendues dans la tranche : les pics du spectre, ramenés aux douze demi-tons. */
+        private fun noter() {
+            for (i in 0 until GRANDE) {
+                grandRe[i] = long[i] * grandeFenetre[i]
+                grandIm[i] = 0f
+            }
+            grand.calculer(grandRe, grandIm)
+            for (i in 0 until GRANDE / 2) grandRe[i] = hypot(grandRe[i], grandIm[i])
+            tranche.fill(0f)
+            val largeur = reduite / GRANDE
+            for (i in (100 / largeur).toInt()..(2000 / largeur).toInt()) {
+                val v = grandRe[i]
+                if (v <= grandRe[i - 1] || v < grandRe[i + 1]) continue
+                val note = 69 + 12 * ln(i * largeur / 440) / ln(2.0)
+                val proche = note.roundToInt()
+                val justesse = cos(PI * (note - proche))
+                tranche[proche % 12] += (sqrt(v) * justesse * justesse).toFloat()
+            }
+            val plus = tranche.max()
+            if (plus < 1e-3f) return
+            for (i in 0 until 12) hauteurs[i] += tranche[i] / plus
+        }
+
+        fun resultat(): Map<String, Any> = mapOf(
+            "cadence" to reduite / pas,
+            "attaques" to attaques.valeurs(),
+            "graves" to graves.valeurs(),
+            "volumes" to volumes.valeurs(),
+            "hauteurs" to hauteurs,
+        )
+    }
+
+    private class Fourier(private val taille: Int) {
+        private val cosinus = FloatArray(taille / 2) { cos(2 * PI * it / taille).toFloat() }
+        private val sinus = FloatArray(taille / 2) { sin(2 * PI * it / taille).toFloat() }
+
+        fun calculer(re: FloatArray, im: FloatArray) {
             var j = 0
-            for (i in 1 until TAILLE) {
-                var bit = TAILLE shr 1
+            for (i in 1 until taille) {
+                var bit = taille shr 1
                 while (j and bit != 0) {
                     j = j xor bit
                     bit = bit shr 1
@@ -166,11 +217,11 @@ object Rythme {
                 }
             }
             var longueur = 2
-            while (longueur <= TAILLE) {
+            while (longueur <= taille) {
                 val moitie = longueur / 2
-                val saut = TAILLE / longueur
+                val saut = taille / longueur
                 var i = 0
-                while (i < TAILLE) {
+                while (i < taille) {
                     for (k in 0 until moitie) {
                         val c = cosinus[k * saut]
                         val s = -sinus[k * saut]
@@ -188,13 +239,6 @@ object Rythme {
                 longueur *= 2
             }
         }
-
-        fun resultat(): Map<String, Any> = mapOf(
-            "cadence" to reduite / pas,
-            "attaques" to attaques.valeurs(),
-            "graves" to graves.valeurs(),
-            "volumes" to volumes.valeurs(),
-        )
     }
 
     private class Suite {
@@ -210,4 +254,5 @@ object Rythme {
     }
 
     private const val TAILLE = 512
+    private const val GRANDE = 4096
 }

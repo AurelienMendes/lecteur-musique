@@ -38,6 +38,11 @@ class Android {
 
   Future<void> effets(Map<String, Object> reglages) => _canal.invokeMethod<void>('effets', reglages);
 
+  /// Ne laisse passer qu'une [part] des basses, de 0 à 1. Renvoie le gain obtenu, en dB ;
+  /// null si le téléphone n'a pas l'effet.
+  Future<double?> basses(int session, double part) =>
+      _canal.invokeMethod<double>('basses', {'session': session, 'part': part});
+
   /// Le lecteur a fermé cette session audio.
   Future<void> libererEffets(int session) => _canal.invokeMethod<void>('libererEffets', {'session': session});
 

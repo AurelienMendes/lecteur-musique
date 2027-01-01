@@ -93,7 +93,7 @@ jobs:
       - name: Émulateur
         run: |
           sudo rm -rf "$ANDROID_HOME/ndk" /usr/share/dotnet
-          sudo apt-get update -q > /dev/null && sudo apt-get install -yq ffmpeg > /dev/null
+          sudo apt-get update -q > /dev/null && sudo apt-get install -yq ffmpeg pulseaudio pulseaudio-utils python3-numpy > /dev/null
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           tool/demarrer_emulateur.sh
 

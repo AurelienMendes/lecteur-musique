@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../donnees/reglages.dart';
 import '../donnees/styles.dart';
 import '../modeles.dart';
 import 'page_choix.dart';
@@ -11,6 +12,28 @@ import 'services.dart';
 void informer(BuildContext context, String texte) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(texte)));
+
+/// Lance [liste] dans l'ordre où les tempos et les tonalités s'enchaînent le mieux.
+Future<void> jouerOrdreDj(BuildContext context, List<Morceau> liste) async {
+  final Services(:lecteur, :reglages) = Services.de(context);
+  final messages = ScaffoldMessenger.of(context);
+  final manquants = await lecteur.jouerOrdreDj(liste);
+  messages
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(manquants == 0
+          ? 'Rangés par tempo et tonalité'
+          : 'Rangés par tempo et tonalité. Pas encore mesurés, à la fin : ${compter(manquants, 'titre')}'),
+      duration: const Duration(seconds: 5),
+      persist: false,
+      action: reglages.transition == Transition.tempo
+          ? null
+          : SnackBarAction(
+              label: 'Enchaîner au tempo',
+              onPressed: () => reglages.changer(() => reglages.transition = Transition.tempo),
+            ),
+    ));
+}
 
 /// Menu d'un morceau. [playlist] : celle d'où il est ouvert, pour pouvoir l'en retirer.
 Future<void> menuMorceau(BuildContext context, Morceau m, {Playlist? playlist}) {

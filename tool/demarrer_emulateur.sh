@@ -13,7 +13,13 @@ sudo udevadm trigger --name-match=kvm
 
 (yes || true) | "$outils/sdkmanager" --install emulator platform-tools "$image" > /dev/null
 echo no | "$outils/avdmanager" create avd --force -n essai -k "$image" --device pixel_7
-nohup "$ANDROID_HOME/emulator/emulator" -avd essai -no-window -no-audio -no-boot-anim \
+# Une fausse carte son permet d'enregistrer ce que l'appli joue vraiment.
+son="-no-audio"
+if pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink sink_name=essai > /dev/null; then
+  pactl set-default-sink essai
+  son="-audio pa"
+fi
+nohup "$ANDROID_HOME/emulator/emulator" -avd essai -no-window $son -no-boot-anim \
   -no-snapshot -gpu swiftshader_indirect -memory 4096 > "${RUNNER_TEMP:-/tmp}/emulateur.log" 2>&1 &
 
 if ! timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \

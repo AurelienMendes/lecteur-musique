@@ -393,7 +393,8 @@ capture("14-lecture-sombre")
 
 
 # Transitions : deux rythmes fabriqués dont on connaît chaque temps, à la microseconde.
-def rythme(fichier, titre, bpm, debut, duree):
+def rythme(fichier, titre, bpm, debut, duree, grave, tonique):
+    """Blocs de 8 mesures ; la caisse de chaque morceau a sa note, pour la reconnaître au mixage."""
     import array
     import math
     import random
@@ -401,13 +402,21 @@ def rythme(fichier, titre, bpm, debut, duree):
     f = 44100
     hasard = random.Random(bpm)
     son = [hasard.gauss(0, .01) if debut <= i / f < duree - 2 else 0.0 for i in range(duree * f)]
-    caisse = [math.sin(2 * math.pi * (50 * i / f + 6 * (1 - math.exp(-40 * i / f)))) * math.exp(-i / f / .07) * .7
+    caisse = [math.sin(2 * math.pi * (grave * i / f + 2 * (1 - math.exp(-40 * i / f)))) * math.exp(-i / f / .07) * .7
               for i in range(f // 4)]
     claire = [hasard.gauss(0, .3) * math.exp(-i / f / .05) for i in range(f // 6)]
     charley = [hasard.gauss(0, .1) * math.exp(-i / f / .015) for i in range(f // 16)]
     croche = 0
     while (t := debut + croche * 30 / bpm) < duree - 2.3:
-        for quand, quoi in ((croche % 8 in (0, 4, 5), caisse), (croche % 4 == 2, claire), (True, charley)):
+        plein = croche // 64 % 2 == 0
+        if croche % 8 == 0:
+            accord = [(0, 4, 7), (5, 9, 12), (7, 11, 14), (0, 4, 7)][croche // 8 % 4]
+            for note in accord if plein else accord[:1]:
+                w = 2 * math.pi * 261.6 * 2 ** ((tonique + note) / 12) / f
+                i0 = round(t * f)
+                for i in range(min(round(f * 230 / bpm), len(son) - i0)):
+                    son[i0 + i] += .06 * math.sin(w * i) * min(1, i / 400)
+        for quand, quoi in ((croche % 8 in (0, 4, 5), caisse), (plein and croche % 4 == 2, claire), (True, charley)):
             if quand:
                 i0 = round(t * f)
                 for i, v in enumerate(quoi):
@@ -429,7 +438,7 @@ def journal(motif):
 
 DEBUTS = {100: .5, 106: .8}
 for bpm, d in DEBUTS.items():
-    rythme(f"cadence{bpm}.mp3", f"Cadence {bpm}", bpm, d, 50)
+    rythme(f"cadence{bpm}.mp3", f"Cadence {bpm}", bpm, d, 90, {100: 50, 106: 95}[bpm], {100: 0, 106: 7}[bpm])
 shell("content call --uri content://media --method scan_volume --arg external_primary")
 time.sleep(3)
 shell(f"am force-stop {PAQUET}")
@@ -443,14 +452,9 @@ for _ in range(3):
     shell("input swipe 500 1800 500 500 200")
     time.sleep(1)
 toucher("Au tempo")
-duree = trouver("Durée du passage")
 shell("input swipe 500 1800 500 500 200")
 time.sleep(1)
-duree = trouver("Durée du passage : 8 s", 5) or duree
-if duree:
-    shell(f"input tap 1030 {duree[1]}")
-time.sleep(1)
-verifier(trouver("12 s", 5), "durée du passage réglée à 12 secondes")
+toucher("8 mesures")
 capture("15-transition")
 shell("input keyevent BACK")
 time.sleep(1)
@@ -465,14 +469,47 @@ verifier(trouver("Enfants", 5), "la chanson de dessin animé est dans Enfants")
 toucher("Zouk et kompa")
 time.sleep(1)
 capture("17-un-style")
+micro = subprocess.Popen("exec parec -d essai.monitor --format=s16le --rate=22050 --channels=1 > son.raw", shell=True)
 toucher("Lire")
 shell("input keyevent HOME")
-for _ in range(30):
+for _ in range(40):
     time.sleep(5)
     if "retrouvé" in journal("Transition :"):
         break
+micro.terminate()
 trace = journal("Transition :") + "\n" + journal("Rythme :")
 print(trace)
+print(shell("logcat -d -s Sillon | tail -5"))
+
+
+def ecouter():
+    """Dans ce que l'appli a vraiment joué : combien de temps les deux caisses sonnent-elles ensemble ?"""
+    import numpy as np
+    x = np.fromfile("son.raw", np.int16).astype(float) / 32768
+    print(f"Enregistré : {len(x) / 22050:.0f} s, niveau {np.abs(x).max() if len(x) else 0:.2f}")
+    if len(x) < 22050 * 60 or np.abs(x).max() < .01:
+        print("Pas de son enregistré : mixage non vérifié")
+        return
+    pas = 22050 * 3 // 5
+    f = np.fft.rfftfreq(pas, 1 / 22050)
+    forces = []
+    for i in range(0, len(x) - pas, pas):
+        s = np.abs(np.fft.rfft(x[i:i + pas] * np.hanning(pas))) ** 2
+        forces.append([s[(f > 42) & (f < 60)].sum(), s[(f > 86) & (f < 106)].sum()])
+    e = np.array(forces)
+    e = np.sqrt(e / e.max(0))
+    for i in range(0, len(e), 4):
+        print(f"{i * .6:5.0f} s  1re caisse {e[i:i + 4, 0].max():.2f}  2e caisse {e[i:i + 4, 1].max():.2f}")
+    bloc = np.array([e[i:i + 4].max(0) for i in range(0, len(e) - 3, 4)])
+    a, b = bloc[:, 0] > .35, bloc[:, 1] > .35
+    verifier(a.any() and b.any(), "les deux morceaux sont dans l'enregistrement")
+    verifier((a & b).sum() <= 2, "jamais deux basses ensemble, dans le son enregistré")
+    debut = max(0, int(np.argmax(b)) * 4 * 3 // 5 - 20)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", "22050", "-ac", "1", "-ss", str(debut), "-t", "45",
+                    "-i", "son.raw", "-b:a", "128k", "captures/mixage.mp3"], check=False)
+
+
+ecouter()
 for bpm in DEBUTS:
     m = re.search(rf"Rythme : ([\d.]+) \([\d.]+\) puis ([\d.]+) .*Cadence {bpm}\)", trace)
     verifier(m and all(abs(float(x) - bpm) < .3 for x in m.groups()), f"tempo de {bpm} mesuré")
@@ -484,11 +521,20 @@ if m:
         ecart = (ecart - (ecart > .5)) * 60 / bpm
         print(f"Raccord à {ecart * 1000:.0f} ms d'un vrai temps de Cadence {bpm}")
         verifier(abs(ecart) < .03, f"le raccord tombe sur un temps de Cadence {bpm}")
+        rang = round((position - DEBUTS[bpm]) * bpm / 60) % 16
+        verifier(rang == 0, f"le raccord tombe au début d'un demi-bloc de Cadence {bpm} (temps {rang})")
+m = re.search(r"basses échangées à ([\d.]+) s, gain (-?[\d.]+)", trace)
+verifier(m, "les basses changent de morceau")
+if m:
+    ecart = (float(m[1]) - .5) % 2.4
+    verifier(min(ecart, 2.4 - ecart) < .12, f"l'échange tombe sur un premier temps ({ecart:.2f} s)")
 m = re.search(r"calée à (-?\d+) ms", trace)
 verifier(m and abs(int(m[1])) <= 25, "les deux morceaux battent ensemble, appli en arrière-plan")
 verifier("retrouvé" in trace, "le second morceau revient à son tempo")
 m = re.search(r"jouent ensemble pendant ([\d.]+) s", trace)
-verifier(m and abs(float(m[1]) - 12) < .3, "les deux morceaux jouent ensemble pendant 12 secondes")
+verifier(m and abs(float(m[1]) - 19.2) < .1, "les deux morceaux jouent ensemble pendant 8 mesures")
+for note, bpm in (("do majeur", 100), ("sol majeur", 106)):
+    print(note, "attendu :", re.search(rf"Rythme : .*Cadence {bpm}\)", trace))
 verifier(joue() and "Cadence 106" in titre(), "le morceau suivant joue et s'affiche")
 shell(f"am start -W -n {PAQUET}/.MainActivity")
 time.sleep(3)
@@ -513,20 +559,20 @@ avance = trouver("Avancer de 10 secondes")
 
 def affichee():
     for n in ecran():
-        if m := re.search(r"0:(\d\d) (?:/|sur) 0:50", n.get("content-desc") or n.get("text") or ""):
-            return int(m[1])
+        if m := re.search(r"(\d):(\d\d) (?:/|sur) 1:30", n.get("content-desc") or n.get("text") or ""):
+            return int(m[1]) * 60 + int(m[2])
     return -1
 
 
-# La musique de Cadence 100 finit à 48 s et la transition part à 34 s : on vise entre les deux.
+# La musique de Cadence 100 finit à 88 s et la transition part à 67,7 s : on vise entre les deux.
 p = affichee()
-for _ in range(8):
-    if p < 0 or p >= 35 or not avance:
+for _ in range(12):
+    if p < 0 or p >= 69 or not avance:
         break
     shell(f"input tap {avance[0]} {avance[1]}")
     time.sleep(2)
     p = affichee()
-verifier(35 <= p <= 45, "on a avancé au-delà du départ de la transition")
+verifier(69 <= p <= 80, "on a avancé au-delà du départ de la transition")
 print("Reprise vers", p, "s")
 shell("cmd media_session dispatch play")
 time.sleep(2)
@@ -540,6 +586,16 @@ verifier(m and abs(int(m[1])) <= 30, "elle est calée même dans ce cas")
 verifier("Cadence 106" in titre(), "le morceau suivant a pris le relais")
 shell("input keyevent BACK")
 time.sleep(1)
+
+# Ordre DJ : 100 puis 106, et le morceau sans rythme à part.
+adb("logcat", "-c")
+toucher("Ordre DJ")
+verifier(trouver("Rangés par tempo", 8), "ordre DJ annoncé")
+capture("18b-ordre-dj")
+print(journal("Ordre DJ"))
+verifier(re.search(r"Cadence 100 100.*Cadence 106 106", journal("Ordre DJ")), "les tempos voisins se suivent")
+verifier(joue(), "l'ordre DJ lance la lecture")
+time.sleep(4)
 
 # Ajouter à la main dans une playlist de style.
 toucher("Ajouter des titres")

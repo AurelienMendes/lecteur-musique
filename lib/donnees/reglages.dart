@@ -60,8 +60,8 @@ List<double> convertirBandes(List<double> gains, int nombre) {
 enum Transition {
   aucune('Directe', 'Le morceau suivant commence quand le précédent est fini.'),
   fondu('Fondu', 'Les deux morceaux se croisent : l’un baisse pendant que l’autre monte.'),
-  tempo('Au tempo', 'Dans une playlist, la fin d’un morceau et le début du suivant jouent ensemble, au même tempo. '
-      'Le suivant revient ensuite à son tempo d’origine.');
+  tempo('Au tempo', 'Dans une playlist, les deux morceaux jouent ensemble au même tempo, mesure sur mesure. '
+      'Les basses passent de l’un à l’autre au milieu, puis le suivant revient à son tempo.');
 
   const Transition(this.nom, this.detail);
   final String nom;
@@ -93,8 +93,11 @@ class Reglages extends ChangeNotifier {
   double vitesse = 1;
   Transition transition = Transition.aucune;
 
-  /// Durée du croisement, en secondes.
+  /// Durée du fondu, en secondes.
   int fondu = 8;
+
+  /// Durée du passage au tempo, en mesures : 4, 8 ou 16.
+  int mesures = 8;
 
   /// null : la question n'a pas encore été posée.
   bool? enLigne;
@@ -117,6 +120,8 @@ class Reglages extends ChangeNotifier {
     // Jusqu'à la 0.6, le fondu n'était qu'une durée, nulle s'il était coupé.
     transition = Transition.values.asNameMap()[r['transition']] ?? (secondes > 0 ? Transition.fondu : Transition.aucune);
     fondu = secondes == 0 ? 8 : secondes.clamp(2, 12);
+    final m = r['mesures'];
+    mesures = m == 4 || m == 16 ? m as int : 8;
     enLigne = r['enLigne'] as bool?;
   }
 
@@ -148,6 +153,7 @@ class Reglages extends ChangeNotifier {
       'vitesse': vitesse,
       'transition': transition.name,
       'fondu': fondu,
+      'mesures': mesures,
       'enLigne': enLigne,
     };
     _lu = r;

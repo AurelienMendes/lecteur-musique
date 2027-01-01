@@ -121,7 +121,22 @@ class PageSon extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(r.transition.detail, style: Theme.of(context).textTheme.bodyMedium),
           ),
-          if (r.transition != Transition.aucune)
+          if (r.transition == Transition.tempo) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text('Durée du passage', style: Theme.of(context).textTheme.bodyLarge),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: SegmentedButton<int>(
+                showSelectedIcon: false,
+                segments: [for (final n in const [4, 8, 16]) ButtonSegment(value: n, label: Text('$n mesures'))],
+                selected: {r.mesures},
+                onSelectionChanged: (s) => r.changer(() => r.mesures = s.first),
+              ),
+            ),
+          ],
+          if (r.transition == Transition.fondu)
             _Curseur(
               nom: 'Durée du passage',
               valeur: (r.fondu - 2) / 10,

@@ -100,9 +100,13 @@ class SillonPlugin :
                     appel.argument<Int>("espace")!!,
                     appel.argument<Int>("salle")!!,
                     appel.argument<Boolean>("homogene")!!,
+                    appel.argument<Boolean>("pret")!!,
                 )
                 resultat.success(null)
             }
+            "basses" -> resultat.success(
+                Effets.basses(appel.argument<Int>("session")!!, appel.argument<Double>("part")!!.toFloat()),
+            )
             "libererEffets" -> {
                 Effets.liberer(appel.argument<Int>("session")!!)
                 resultat.success(null)

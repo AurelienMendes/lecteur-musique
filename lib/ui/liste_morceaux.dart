@@ -119,6 +119,15 @@ class _ListeMorceauxState extends State<ListeMorceaux> {
             ),
           ]),
         ),
+      if (widget.boutons && widget.enPlaylist && liste.length > 2)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: OutlinedButton.icon(
+            onPressed: () => jouerOrdreDj(context, liste),
+            icon: const Icon(Icons.auto_awesome_motion_outlined),
+            label: const Text('Ordre DJ'),
+          ),
+        ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
         child: Row(children: [

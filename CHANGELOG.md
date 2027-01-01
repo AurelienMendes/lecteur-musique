@@ -2,6 +2,17 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.9.0
+
+- Transition « Au tempo », façon DJ : les basses passent d'un morceau à l'autre au milieu du passage,
+  sur un premier temps, au lieu de jouer ensemble.
+- La durée se règle en mesures : 4, 8 ou 16. Le passage démarre au début d'une mesure et, quand les
+  blocs du morceau sont nets, au début d'un bloc.
+- Plus court tout seul quand les tempos ou les tonalités s'accordent mal.
+- Bouton « Ordre DJ » dans les playlists : lit les morceaux dans l'ordre qui s'enchaîne le mieux.
+- Le premier temps de la mesure est bien mieux repéré.
+- Réglages > Son montre le tempo et la tonalité des deux morceaux du prochain passage.
+
 ## 0.8.0
 
 - Transition « Au tempo » : la fin d'un morceau et le début du suivant jouent vraiment ensemble, au

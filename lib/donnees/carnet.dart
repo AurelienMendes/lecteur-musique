@@ -356,6 +356,11 @@ class Carnet extends ChangeNotifier {
     return {for (final x in l ?? const <Map<String, Object?>>[]) x['cle']! as String};
   }
 
+  Future<Map<String, Object?>> lireRythmes() async => {
+        for (final l in await _base?.query('rythmes') ?? const <Map<String, Object?>>[])
+          l['cle']! as String: jsonDecode(l['mesure']! as String),
+      };
+
   Future<void> noterRythme(String cle, Object mesure) async {
     await _base?.insert(
       'rythmes',

@@ -5,6 +5,8 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.util.Log
+import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /** Effets sonores posés sur une session audio. Pendant une transition, il y en a deux. */
@@ -15,6 +17,12 @@ class Effets private constructor(private val session: Int) {
     private var largeur: Virtualizer? = null
     private var reverb: PresetReverb? = null
 
+    private var centres: List<Double> = emptyList()
+    private var niveaux: List<Double> = emptyList()
+
+    /** Ce qu'on laisse passer des basses pendant une transition, de 0 à 1. */
+    private var partBasses = 1f
+
     /**
      * @param frequences centre de chaque bande de l'égaliseur, en Hz
      * @param gains en dB, un par bande
@@ -22,6 +30,7 @@ class Effets private constructor(private val session: Int) {
      * @param espace effet stéréo élargi, de 0 à 1000
      * @param salle une constante de PresetReverb (0 : aucune)
      * @param homogene rapproche le volume des passages faibles et forts
+     * @param pret garde l'égaliseur branché même à plat : le brancher en pleine transition s'entendrait
      */
     private fun appliquer(
         actif: Boolean,
@@ -31,24 +40,20 @@ class Effets private constructor(private val session: Int) {
         espace: Int,
         salle: Int,
         homogene: Boolean,
+        pret: Boolean,
     ) {
         if (frequences.size != bandes) liberer()
         bandes = frequences.size
+        centres = frequences
+        niveaux = if (actif) gains else gains.map { 0.0 }
 
         essayer("égaliseur") {
-            if (!actif && !homogene) {
+            if (!actif && !homogene && !pret) {
                 traitement?.release()
                 traitement = null
             } else {
                 val t = traitement ?: creer().also { traitement = it }
-                gains.forEachIndexed { i, gain ->
-                    // Android attend la limite haute de la bande, pas son centre.
-                    val limite = if (i == bandes - 1) 20000.0 else sqrt(frequences[i] * frequences[i + 1])
-                    t.setPreEqBandAllChannelsTo(
-                        i,
-                        DynamicsProcessing.EqBand(true, limite.toFloat(), if (actif) gain.toFloat() else 0f),
-                    )
-                }
+                for (i in 0 until bandes) reglerBande(t, i)
                 t.setMbcBandAllChannelsTo(0, compresseur(homogene))
                 t.enabled = true
             }
@@ -85,6 +90,32 @@ class Effets private constructor(private val session: Int) {
         }
     }
 
+    private fun reglerBande(t: DynamicsProcessing, i: Int) {
+        // Android attend la limite haute de la bande, pas son centre.
+        val limite = if (i == bandes - 1) 20000.0 else sqrt(centres[i] * centres[i + 1])
+        // Grosse caisse et ligne de basse sont sous 160 Hz ; un peu au-dessus, on adoucit.
+        val coupe = when {
+            centres[i] <= 160 -> max(-36.0, 20 * log10(max(partBasses, .001f).toDouble()))
+            centres[i] <= 300 -> max(-8.0, 20 * log10(max(partBasses, .001f).toDouble()))
+            else -> 0.0
+        }
+        t.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, limite.toFloat(), (niveaux[i] + coupe).toFloat()))
+    }
+
+    /** Renvoie ce que l'effet applique vraiment à la bande la plus grave, en dB ; null sans égaliseur. */
+    private fun basses(part: Float): Double? {
+        partBasses = part
+        val t = traitement ?: return null
+        essayer("échange des basses") {
+            for (i in 0 until bandes) if (centres[i] <= 300) reglerBande(t, i)
+        }
+        return try {
+            t.getPreEqBandByChannelIndex(0, 0).gain.toDouble()
+        } catch (e: RuntimeException) {
+            null
+        }
+    }
+
     private fun creer() = DynamicsProcessing(
         0,
         session,
@@ -96,7 +127,7 @@ class Effets private constructor(private val session: Int) {
             false, 0,
             // Le limiteur évite la saturation quand on monte des bandes.
             true,
-        ).build(),
+        ).setPreferredFrameDuration(20f).build(),
     )
 
     private fun compresseur(actif: Boolean) = if (actif) {
@@ -134,11 +165,14 @@ class Effets private constructor(private val session: Int) {
             espace: Int,
             salle: Int,
             homogene: Boolean,
+            pret: Boolean,
         ) {
             if (session == 0) return
             parSession.getOrPut(session) { Effets(session) }
-                .appliquer(actif, frequences, gains, graves, espace, salle, homogene)
+                .appliquer(actif, frequences, gains, graves, espace, salle, homogene, pret)
         }
+
+        fun basses(session: Int, part: Float): Double? = parSession[session]?.basses(part)
 
         fun liberer(session: Int) {
             parSession.remove(session)?.liberer()

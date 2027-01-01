@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
@@ -12,6 +13,7 @@ import '../donnees/reglages.dart';
 import '../donnees/rythmes.dart';
 import '../modeles.dart';
 import 'ordre.dart';
+import 'ordre_dj.dart';
 import 'rythme.dart';
 
 typedef Entree = Place<Morceau>;
@@ -152,7 +154,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   // Effets et réglages
 
   void _surReglages() {
-    final croisement = (_reglages.transition, _reglages.fondu, _reglages.vitesse);
+    final croisement = (_reglages.transition, _reglages.fondu, _reglages.mesures, _reglages.vitesse);
     if (croisement != _croisement) {
       _croisement = croisement;
       _couper();
@@ -163,6 +165,23 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   }
 
   ValueNotifier<int> get tempsAMesurer => _rythmes.restants;
+
+  static Future<List<int>> _ranger(List<Rythme?> rythmes) => Isolate.run(() => ordreDj(rythmes));
+
+  /// Lit [liste] dans l'ordre qui s'enchaîne le mieux. Renvoie le nombre de morceaux pas
+  /// encore mesurés, laissés à la fin.
+  Future<int> jouerOrdreDj(List<Morceau> liste) async {
+    final rythmes = await _rythmes.connus(liste);
+    final ordre = await _ranger(rythmes);
+    final range = [for (final i in ordre) liste[i]];
+    debugPrint('Ordre DJ : ${[
+      for (final i in ordre) '${liste[i].titre} ${rythmes[i]?.entree.bpm.round() ?? '?'} ${rythmes[i]?.tonalite?.nom ?? '?'}',
+    ].join(' | ')}');
+    await jouer(range, debut: 0, melange: false, playlist: true);
+    final manquants = rythmes.where((r) => r == null).length;
+    if (manquants > 0) unawaited(_rythmes.prendreDeLAvance([...liste, ..._bibliotheque.morceaux]));
+    return manquants;
+  }
 
   List<Morceau>? _mesures;
 
@@ -186,6 +205,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
           'espace': r.espace,
           'salle': r.salle,
           'homogene': r.homogene,
+          'pret': _auTempo,
         });
       } on Exception catch (e) {
         debugPrint('Effets impossibles : $e');
@@ -226,7 +246,9 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   /// Remplace la file par [liste] et joue à partir de [debut].
   Future<void> jouer(List<Morceau> liste, {int? debut, bool? melange, bool playlist = false}) async {
     if (liste.isEmpty) return;
+    final auTempo = _auTempo;
     _dePlaylist = playlist;
+    if (_auTempo != auTempo) unawaited(_appliquerEffets());
     aleatoire.value = melange ?? aleatoire.value;
     final entrees = liste.map(Entree.new).toList();
     // « Mélanger » sans morceau choisi : on en tire un au sort.
@@ -422,7 +444,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
 
   // Passage d'un morceau au suivant
 
-  (Transition, int, double)? _croisement;
+  (Transition, int, int, double)? _croisement;
 
   /// Le morceau en cours, celui qui le suivra, et comment passer de l'un à l'autre.
   /// Provisoire tant que les deux morceaux ne sont pas mesurés.
@@ -510,7 +532,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
         b,
         _secondes(duree),
         _secondes(vers.contenu.duree),
-        _reglages.fondu,
+        _auTempo ? min(12, _reglages.mesures * 2) : _reglages.fondu,
         superpose: _auTempo,
       );
 
@@ -524,13 +546,19 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       final b = await _rythmes.de(vers.contenu);
       // Le passage a pu commencer sans attendre la mesure.
       if (tour != _tour || courant.value != de || _plan == null || _renfortPret) return;
-      final cale = _auTempo && a != null && b != null ? caler(a, b, _secondes(duree), _reglages.fondu) : null;
+      final cale = _auTempo && a != null && b != null ? 
+          ? caler(a, b, _secondes(duree), _secondes(vers.contenu.duree), _reglages.mesures)
+          : null;
       final comment = cale ?? _sansMesure(vers, a, b);
       _plan = (de: de, vers: vers, comment: comment, sur: true);
       prochainPassage.value = switch (comment) {
         null => 'Prochain passage : direct, morceau trop court',
-        Enchainement(cale: true) => 'Prochain passage : au même tempo pendant ${comment.duree.round()} s '
-            '(${a!.sortie.bpm.round()} et ${b!.entree.bpm.round()} BPM)',
+        Enchainement(cale: true) => [
+            'Prochain passage : ${comment.nombre} mesures (${comment.duree.round()} s)',
+            if (comment.ecourte case final raison?) 'Écourté : $raison',
+            for (final (m, p, r) in [(de, a!.sortie, a), (vers, b!.entree, b)])
+              '${m.contenu.titre} : ${p.bpm.round()} BPM, ${r.tonalite?.nom ?? 'tonalité incertaine'}',
+          ].join('\n'),
         _ when _reglages.transition != Transition.tempo => 'Prochain passage : fondu de ${comment.duree.round()} s',
         _ when !_dePlaylist => 'Prochain passage : fondu simple, la lecture ne vient pas d’une playlist',
         _ => 'Prochain passage : superposés ${comment.duree.round()} s sans calage, rythme pas assez net',
@@ -539,7 +567,8 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
           ? 'Transition : directe'
           : 'Transition : ${comment.cale ? 'au tempo' : 'fondu'}, à ${comment.depart.toStringAsFixed(3)} s '
               'vers ${comment.entree.toStringAsFixed(3)} s, pendant ${comment.duree.toStringAsFixed(1)} s, '
-              'vitesses ${comment.vitesseSortant.toStringAsFixed(3)} et ${comment.vitesseEntrant.toStringAsFixed(3)}');
+              'vitesses ${comment.vitesseSortant.toStringAsFixed(3)} et ${comment.vitesseEntrant.toStringAsFixed(3)}, '
+              '${comment.nombre} mesures${comment.ecourte == null ? '' : ', écourté : ${comment.ecourte}'}');
     } finally {
       _planEnCours = false;
     }
@@ -564,11 +593,30 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
         initialIndex: file.value.indexOf(suivant),
         initialPosition: _duree(plan.entree),
       );
-      if (tour != _tour) _liberer(renfort);
+      if (tour != _tour) return _liberer(renfort);
+      // L'égaliseur ne se branche qu'une fois le lecteur prêt ; il faut l'avoir avant le départ.
+      for (var i = 0; i < 10 && !_sessions.containsKey(renfort); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      if (tour != _tour) return;
+      await _appliquerEffets();
+      if (tour == _tour && plan.superpose) await _doser(renfort, 0);
     } on Object catch (e) {
       debugPrint('Transition impossible : $e');
       // L'enchaînement normal prendra le relais.
       if (tour == _tour) _plan = (de: courant.value!, vers: suivant, comment: null, sur: true);
+    }
+  }
+
+  /// Laisse passer une [part] des basses d'un des deux morceaux.
+  Future<double?> _doser(AudioPlayer lecteur, double part) async {
+    final session = _sessions[lecteur];
+    if (session == null) return null;
+    try {
+      return await _bibliotheque.android.basses(session, part);
+    } on Exception catch (e) {
+      debugPrint('Basses impossibles : $e');
+      return null;
     }
   }
 
@@ -593,13 +641,34 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     final tour = _tour;
     final chrono = Stopwatch()..start();
     var dernier = 0.0;
-    _melange = Timer.periodic(const Duration(milliseconds: 50), (_) {
-      final temps = _secondes(chrono.elapsed);
+    var echangees = false;
+    var regles = (-1.0, -1.0);
+    _melange = Timer.periodic(const Duration(milliseconds: 20), (_) {
+      final ecoule = _secondes(chrono.elapsed) * _reglages.vitesse;
+      // Calé : c'est le morceau qui finit qui donne l'heure, pour échanger sur le temps juste.
+      final entendu = (_secondes(sortant.position) - plan.depart) / plan.vitesseSortant;
+      final temps = max(dernier, plan.cale && (entendu - ecoule).abs() < 1 ? entendu : ecoule);
       if (temps - dernier > 1) debugPrint('Transition : appli bloquée ${(temps - dernier).toStringAsFixed(1)} s');
+      final (avantA, avantB) = plan.basses(dernier);
+      final (bassesA, bassesB) = plan.basses(temps);
+      if (bassesA != avantA) _doser(sortant, bassesA);
+      if (bassesB != avantB) {
+        final retour = _doser(entrant, bassesB);
+        if (bassesB == 1 && !echangees) {
+          echangees = true;
+          final ici = _secondes(sortant.position);
+          retour.then((gain) => debugPrint(gain == null
+              ? 'Transition : basses non échangées, effet absent'
+              : 'Transition : basses échangées à ${ici.toStringAsFixed(3)} s, gain ${gain.toStringAsFixed(1)} dB'));
+        }
+      }
       dernier = temps;
       final (baisse, monte) = plan.volumes(temps);
-      entrant.setVolume(monte);
-      sortant.setVolume(baisse);
+      if ((monte - regles.$2).abs() + (baisse - regles.$1).abs() > .01 || temps >= plan.duree) {
+        regles = (baisse, monte);
+        entrant.setVolume(monte);
+        sortant.setVolume(baisse);
+      }
       if (temps >= plan.duree) _conclure(plan);
     });
     if (plan.cale) unawaited(_aligner(plan, sortant, entrant, tour, chrono));
@@ -655,6 +724,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     _sortant = null;
     if (sortant != null) _liberer(sortant);
     _audio.setVolume(1);
+    if (plan.superpose) _doser(_audio, 1);
     final cible = _reglages.vitesse;
     final depart = cible * plan.vitesseEntrant;
     if (!plan.cale) return;
@@ -706,6 +776,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     _sortant = null;
     if (sortant != null) _liberer(sortant);
     _audio.setVolume(1);
+    _doser(_audio, 1);
     _audio.setSpeed(_reglages.vitesse);
   }
 
