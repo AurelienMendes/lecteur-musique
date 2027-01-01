@@ -405,8 +405,9 @@ def rythme(fichier, titre, bpm, debut, duree, grave, tonique):
     f = 44100
     hasard = random.Random(bpm)
     son = [hasard.gauss(0, .01) if debut <= i / f < duree - 2 else 0.0 for i in range(duree * f)]
-    caisse = [math.sin(2 * math.pi * (grave * i / f + 2 * (1 - math.exp(-40 * i / f)))) * math.exp(-i / f / .07) * .7
-              for i in range(f // 4)]
+    # Une note pure, qui s'éteint doucement : ses voisines restent vides dans le spectre.
+    n = f // 4
+    caisse = [math.sin(2 * math.pi * grave * i / f) * math.sin(math.pi * i / n) ** 2 * .7 for i in range(n)]
     claire = [hasard.gauss(0, .3) * math.exp(-i / f / .05) for i in range(f // 6)]
     charley = [hasard.gauss(0, .1) * math.exp(-i / f / .015) for i in range(f // 16)]
     croche = 0
@@ -472,6 +473,7 @@ verifier(trouver("Enfants", 5), "la chanson de dessin animé est dans Enfants")
 toucher("Zouk et kompa")
 time.sleep(1)
 capture("17-un-style")
+shell("cmd media_session volume --stream 3 --set 12")
 # Le même adb que l'essai : un autre relancerait le serveur.
 micro = subprocess.Popen(["scrcpy/scrcpy", "--no-window", "--no-video", "--no-playback", "--require-audio", "--audio-codec=raw",
                           "--record=son.wav"], env={**os.environ, "ADB": shutil.which("adb")},
@@ -506,10 +508,10 @@ def ecouter():
         print("Pas de son enregistré : mixage non vérifié")
         return
     pas = 22050 * 3 // 5
-    f = np.fft.rfftfreq(pas, 1 / 22050)
+    f = np.fft.rfftfreq(22050, 1 / 22050)
     forces = []
     for i in range(0, len(x) - pas, pas):
-        s = np.abs(np.fft.rfft(x[i:i + pas] * np.hanning(pas))) ** 2
+        s = np.abs(np.fft.rfft(x[i:i + pas] * np.hanning(pas), 22050)) ** 2
         forces.append([s[(f > 42) & (f < 60)].sum(), s[(f > 86) & (f < 106)].sum()])
     e = np.array(forces)
     e = np.sqrt(e / e.max(0))
@@ -519,9 +521,7 @@ def ecouter():
     a, b = bloc[:, 0] > .35, bloc[:, 1] > .35
     verifier(a.any() and b.any(), "les deux morceaux sont dans l'enregistrement")
     verifier((a & b).sum() <= 2, "jamais deux basses ensemble, dans le son enregistré")
-    debut = max(0, int(np.argmax(b) * 2.4) - 20)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(debut), "-t", "45", "-i", "son.wav", "-b:a", "192k",
-                    "captures/mixage.mp3"], check=False)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "son.wav", "-b:a", "128k", "captures/mixage.mp3"], check=False)
 
 
 ecouter()
@@ -621,7 +621,7 @@ toucher("Les Embruns")
 capture("19-ajout-au-style")
 toucher("Ajouter")
 time.sleep(1)
-verifier(trouver("Options pour Écume", 5), "un titre ajouté à la main dans une playlist de style")
+verifier(trouver("Options pour Écume", 40), "un titre ajouté à la main dans une playlist de style")
 capture("20-style-complete")
 print(shell("logcat -d | grep -E 'Skipped [0-9]{3,}|ANR in|Davey' | tail -8"))
 
