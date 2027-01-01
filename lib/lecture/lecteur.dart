@@ -714,6 +714,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       if (fini()) return;
       await entrant.setSpeed(vitesse * 1.002);
       ecart = await mesurer();
+      debugPrint('Transition : essai ${essai + 1}, écart ${(ecart * 1000).round()} ms');
     }
     debugPrint('Transition : calée à ${(ecart * 1000).round()} ms');
   }
