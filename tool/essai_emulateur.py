@@ -504,14 +504,24 @@ shell("cmd media_session dispatch pause")
 shell(f"input tap 300 {mini[1]}")
 time.sleep(3)
 avance = trouver("Avancer de 10 secondes")
-ici = next((m for n in ecran() if (m := re.match(r"0:(\d\d) / 0:50", n.get("content-desc") or n.get("text") or ""))), None)
-verifier(ici, "position lisible en pause")
-# La musique de Cadence 100 finit à 48 s : on vise entre 36 et 43 s.
-p = int(ici[1]) if ici else 10
-while avance and p < 34:
+
+
+def affichee():
+    for n in ecran():
+        if m := re.search(r"0:(\d\d) (?:/|sur) 0:50", n.get("content-desc") or n.get("text") or ""):
+            return int(m[1])
+    return -1
+
+
+# La musique de Cadence 100 finit à 48 s et la transition part à 34 s : on vise entre les deux.
+p = affichee()
+for _ in range(8):
+    if p < 0 or p >= 35 or not avance:
+        break
     shell(f"input tap {avance[0]} {avance[1]}")
-    p += 10
-    time.sleep(1)
+    time.sleep(2)
+    p = affichee()
+verifier(35 <= p <= 45, "on a avancé au-delà du départ de la transition")
 print("Reprise vers", p, "s")
 shell("cmd media_session dispatch play")
 time.sleep(12)
