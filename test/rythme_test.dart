@@ -107,7 +107,8 @@ void main() {
     expect((double_.vitesseSortant, double_.vitesseEntrant), (1, 1));
     final loin = caler(fiche(100), fiche(130), 200, 12)!;
     expect(100 * loin.vitesseSortant, closeTo(130 * loin.vitesseEntrant, 1e-9));
-    expect((log(loin.vitesseSortant).abs(), log(loin.vitesseEntrant).abs()), (lessThan(.1), lessThan(.18)));
+    expect(log(loin.vitesseSortant).abs(), lessThan(.1));
+    expect(log(loin.vitesseEntrant).abs(), lessThan(.18));
     const flou = Rythme(debutSon: 0, finSon: 200, entree: Pulsation(100, 0, .05), sortie: Pulsation(100, 0, .05));
     expect(caler(flou, fiche(100), 200, 8), isNull);
   });

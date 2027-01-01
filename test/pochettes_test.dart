@@ -60,6 +60,8 @@ class _FauxWeb extends Web {
                       ]
                     : null,
               };
+      case 'www.wikidata.org':
+        json = {'search': <Object>[]};
       case 'lrclib.net':
         json = adresse.queryParameters['track_name'] == 'toxic'
             ? [
