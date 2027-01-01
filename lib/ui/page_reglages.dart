@@ -122,7 +122,7 @@ class PageReglages extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.tune),
             title: const Text('Son'),
-            subtitle: const Text('Égaliseur, vitesse, fondu'),
+            subtitle: const Text('Égaliseur, vitesse, passage au morceau suivant'),
             onTap: () => ouvrir(context, const PageSon()),
           ),
           SwitchListTile(

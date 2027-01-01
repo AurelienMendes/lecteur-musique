@@ -2,6 +2,17 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.7.0
+
+- Vrai fondu enchaîné : les deux morceaux se croisent. Avant, le son baissait puis remontait.
+- Nouvelle transition « Au tempo », dans les playlists : le morceau suivant démarre au tempo du
+  précédent, temps sur temps, puis revient au sien. Si les tempos sont trop éloignés ou s'il n'y a pas
+  de rythme net, fondu simple.
+- Les silences au début et à la fin des fichiers sont sautés pendant une transition.
+- Playlists automatiques par style : rap, zouk et kompa, afro, reggae et dancehall, rock… Le style vient
+  du fichier, sinon de l'artiste (MusicBrainz, TheAudioDB). Il se change à la main, pour un titre, une
+  sélection ou tout un artiste.
+
 ## 0.6.0
 
 - Recherche en ligne bien plus fiable : quand MusicBrainz est saturé, il refuse une demande puis

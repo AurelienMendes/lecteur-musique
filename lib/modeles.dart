@@ -15,6 +15,7 @@ class Morceau {
     this.annee = 0,
     this.pochette,
     this.albumRenseigne = false,
+    this.genre,
   });
 
   factory Morceau.depuisAndroid(Map<Object?, Object?> m) {
@@ -32,6 +33,7 @@ class Morceau {
       taille: m['taille'] as int? ?? 0,
       ajoute: DateTime.fromMillisecondsSinceEpoch((m['ajoute'] as int? ?? 0) * 1000),
       dossier: _sansBarre(m['dossier'] as String? ?? ''),
+      genre: _propre(m['genre']),
     );
   }
 
@@ -61,6 +63,9 @@ class Morceau {
   /// L'album vient de l'utilisateur ou du web, pas du fichier.
   final bool albumRenseigne;
 
+  /// Genre écrit dans le fichier, tel quel.
+  final String? genre;
+
   /// Ce qui réunit les morceaux d'un même album.
   Object get cleAlbum => albumRenseigne ? normaliser(album) : albumId;
 
@@ -82,6 +87,7 @@ class Morceau {
           ajoute: ajoute,
           pochette: i.pochette,
           albumRenseigne: i.album != null,
+          genre: genre,
         );
 
   /// Identité du fichier pour les playlists, les favoris et l'historique. Elle ne

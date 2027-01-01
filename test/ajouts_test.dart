@@ -87,13 +87,13 @@ void main() {
     expect(nomMois(DateTime(2026, 8)), 'août 2026');
   });
 
-  test('fondu au début et à la fin', () {
-    const duree = Duration(minutes: 3);
-    expect(volumeFondu(const Duration(minutes: 1), duree, 4), 1);
-    expect(volumeFondu(const Duration(seconds: 2), duree, 4), .5);
-    expect(volumeFondu(duree - const Duration(seconds: 1), duree, 4), .25);
-    expect(volumeFondu(Duration.zero, duree, 0), 1);
-    expect(volumeFondu(Duration.zero, const Duration(seconds: 5), 4), 1);
+  test('un ancien réglage de fondu devient une transition', () async {
+    final carnet = Carnet(null);
+    await carnet.ecrireEtat('reglages', {'fondu': 5});
+    expect((Reglages(carnet)..dispose()).transition, Transition.fondu);
+    await carnet.ecrireEtat('reglages', {'fondu': 0});
+    final r = Reglages(carnet);
+    expect((r.transition, r.fondu), (Transition.aucune, 8));
   });
 
   test("changer de nombre de bandes garde l'allure de la courbe", () {

@@ -20,6 +20,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import java.io.File
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
@@ -39,6 +40,9 @@ class SillonPlugin :
     private val principal = Handler(Looper.getMainLooper())
     private val executeur = Executors.newFixedThreadPool(3)
 
+    // À part et un à la fois : décoder un morceau ne doit pas retarder les pochettes.
+    private val analyste = Executors.newSingleThreadExecutor { Thread(it).apply { priority = Thread.MIN_PRIORITY } }
+
     private var liaison: ActivityPluginBinding? = null
     private val ecran: Activity? get() = liaison?.activity
 
@@ -56,6 +60,7 @@ class SillonPlugin :
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         canal.setMethodCallHandler(null)
         executeur.shutdown()
+        analyste.shutdownNow()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -96,6 +101,11 @@ class SillonPlugin :
                 )
                 resultat.success(null)
             }
+            "libererEffets" -> {
+                Effets.liberer(appel.argument<Int>("session")!!)
+                resultat.success(null)
+            }
+            "rythme" -> enFond(resultat, analyste) { Rythme.lire(contexte, mediatheque.adresse(id(appel))) }
             "widget" -> enFond(resultat) {
                 WidgetLecture.actualiser(
                     contexte,
@@ -136,8 +146,8 @@ class SillonPlugin :
 
     private fun id(appel: MethodCall) = appel.argument<Number>("id")!!.toLong()
 
-    private fun enFond(resultat: MethodChannel.Result, travail: () -> Any?) {
-        executeur.execute {
+    private fun enFond(resultat: MethodChannel.Result, ou: ExecutorService = executeur, travail: () -> Any?) {
+        ou.execute {
             try {
                 val valeur = travail()
                 principal.post { resultat.success(valeur) }

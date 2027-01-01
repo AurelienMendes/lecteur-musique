@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../donnees/reglages.dart';
 import 'services.dart';
 
-/// Égaliseur, effets, vitesse et fondu.
+/// Égaliseur, effets, vitesse et passage d'un morceau au suivant.
 class PageSon extends StatelessWidget {
   const PageSon({super.key});
 
@@ -102,13 +102,32 @@ class PageSon extends StatelessWidget {
             texte: '× ${r.vitesse.toStringAsFixed(2).replaceFirst('.', ',')}',
             onChange: (v) => r.changer(() => r.vitesse = ((.5 + v * 1.5) * 20).round() / 20),
           ),
-          _Curseur(
-            nom: 'Fondu au début et à la fin des morceaux',
-            valeur: r.fondu / 12,
-            divisions: 12,
-            texte: r.fondu == 0 ? 'Aucun' : '${r.fondu} s',
-            onChange: (v) => r.changer(() => r.fondu = (v * 12).round()),
+          const Divider(indent: 16, endIndent: 16, height: 32),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text('Passage au morceau suivant', style: titre),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: SegmentedButton<Transition>(
+              showSelectedIcon: false,
+              segments: [for (final t in Transition.values) ButtonSegment(value: t, label: Text(t.nom))],
+              selected: {r.transition},
+              onSelectionChanged: (s) => r.changer(() => r.transition = s.first),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(r.transition.detail, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+          if (r.transition != Transition.aucune)
+            _Curseur(
+              nom: 'Durée du passage',
+              valeur: (r.fondu - 2) / 10,
+              divisions: 10,
+              texte: '${r.fondu} s',
+              onChange: (v) => r.changer(() => r.fondu = 2 + (v * 10).round()),
+            ),
         ]),
       ),
     );

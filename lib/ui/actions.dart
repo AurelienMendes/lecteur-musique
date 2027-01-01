@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../donnees/styles.dart';
 import '../modeles.dart';
 import 'page_groupe.dart';
 import 'page_infos.dart';
@@ -55,6 +56,8 @@ Future<void> menuMorceau(BuildContext context, Morceau m, {Playlist? playlist}) 
             action(Icons.person_outline, "Voir l'artiste",
                 () => ouvrir(context, PageGroupe.artiste(services.bibliotheque.artisteDe(m)))),
             action(Icons.edit_outlined, 'Modifier les infos', () => ouvrir(context, PageInfos(m))),
+            action(Icons.sell_outlined, 'Style : ${services.bibliotheque.styleDe(m) ?? 'inconnu'}',
+                () => choisirStyle(context, [m])),
             action(Icons.share_outlined, 'Partager le fichier', () => services.bibliotheque.android.partager([m])),
             action(Icons.notifications_active_outlined, 'Définir comme sonnerie', () async {
               final fait = await services.bibliotheque.android.sonnerie(m);
@@ -73,6 +76,50 @@ Future<void> menuMorceau(BuildContext context, Morceau m, {Playlist? playlist}) 
       );
     },
   );
+}
+
+/// Range des morceaux dans un style. Pour un seul, propose ensuite tout l'artiste.
+Future<void> choisirStyle(BuildContext context, List<Morceau> morceaux) async {
+  final Services(:carnet, :bibliotheque) = Services.de(context);
+  final messages = ScaffoldMessenger.of(context);
+  final actuel = morceaux.length == 1 ? bibliotheque.styleDe(morceaux.first) : null;
+  final style = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (feuille) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(feuille).height * .8),
+        child: ListView(shrinkWrap: true, children: [
+          for (final s in styles)
+            ListTile(
+              title: Text(s),
+              selected: s == actuel,
+              trailing: s == actuel ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(feuille, s),
+            ),
+        ]),
+      ),
+    ),
+  );
+  if (style == null) return;
+  await carnet.noterStyle([for (final m in morceaux) m.cle], style);
+  final artiste = morceaux.first.artiste;
+  final memes = bibliotheque.morceaux.where((m) => m.artiste == artiste).toList();
+  final proposer = morceaux.length == 1 && artiste != Morceau.artisteInconnu && memes.length > 1;
+  messages
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('${compter(morceaux.length, 'titre')} dans « $style »'),
+      duration: Duration(seconds: proposer ? 6 : 3),
+      persist: false,
+      action: proposer
+          ? SnackBarAction(
+              label: 'Tout l’artiste',
+              onPressed: () => carnet.noterStyle([cleArtiste(artiste), for (final m in memes) m.cle], style),
+            )
+          : null,
+    ));
 }
 
 /// Retire sans demander, mais avec de quoi revenir en arrière.

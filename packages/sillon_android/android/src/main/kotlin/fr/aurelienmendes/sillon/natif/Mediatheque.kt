@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
 import java.io.ByteArrayOutputStream
@@ -14,7 +15,7 @@ class Mediatheque(private val contexte: Context) {
     private val source: Uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
     fun morceaux(): List<Map<String, Any?>> {
-        val colonnes = arrayOf(
+        val colonnes = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
@@ -28,11 +29,13 @@ class Mediatheque(private val contexte: Context) {
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.RELATIVE_PATH,
         )
+        val avecGenre = Build.VERSION.SDK_INT >= 30
+        if (avecGenre) colonnes.add(MediaStore.Audio.Media.GENRE)
         // IS_MUSIC écarte les sonneries, alarmes et notifications. Pas de filtre sur la
         // durée : Android ne la connaît pas toujours juste après une copie.
         val filtre = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val liste = ArrayList<Map<String, Any?>>()
-        contexte.contentResolver.query(source, colonnes, filtre, null, null)?.use { c ->
+        contexte.contentResolver.query(source, colonnes.toTypedArray(), filtre, null, null)?.use { c ->
             while (c.moveToNext()) {
                 liste.add(
                     mapOf(
@@ -48,6 +51,7 @@ class Mediatheque(private val contexte: Context) {
                         "taille" to c.getLong(9),
                         "ajoute" to c.getLong(10),
                         "dossier" to c.getString(11),
+                        "genre" to if (avecGenre) c.getString(12) else null,
                     ),
                 )
             }

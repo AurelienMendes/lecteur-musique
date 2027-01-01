@@ -8,6 +8,7 @@ import 'donnees/bibliotheque.dart';
 import 'donnees/carnet.dart';
 import 'donnees/infos_en_ligne.dart';
 import 'donnees/reglages.dart';
+import 'donnees/rythmes.dart';
 import 'donnees/web.dart';
 import 'lecture/lecteur.dart';
 import 'ui/accueil.dart';
@@ -21,7 +22,7 @@ Future<void> main() async {
   final reglages = Reglages(carnet);
   final web = Web();
   final lecteur = await AudioService.init(
-    builder: () => Lecteur(bibliotheque, carnet, reglages),
+    builder: () => Lecteur(bibliotheque, carnet, reglages, Rythmes(bibliotheque.android, carnet)),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'fr.aurelienmendes.sillon.lecture',
       androidNotificationChannelName: 'Lecture en cours',

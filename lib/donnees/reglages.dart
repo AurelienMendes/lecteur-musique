@@ -56,14 +56,16 @@ List<double> convertirBandes(List<double> gains, int nombre) {
   ];
 }
 
-/// Volume, de 0 à 1, pendant un fondu de [secondes] au début et à la fin.
-double volumeFondu(Duration position, Duration duree, int secondes) {
-  if (secondes == 0 || duree.inSeconds < secondes * 3) return 1;
-  final ms = secondes * 1000;
-  final entree = position.inMilliseconds / ms;
-  final sortie = (duree - position).inMilliseconds / ms;
-  // Jamais tout à fait muet au départ : on entend que le morceau a commencé.
-  return (entree < sortie ? entree.clamp(.1, 1) : sortie.clamp(0, 1)).toDouble();
+/// Comment on passe d'un morceau au suivant.
+enum Transition {
+  aucune('Directe', 'Le morceau suivant commence quand le précédent est fini.'),
+  fondu('Fondu', 'Les deux morceaux se croisent : l’un baisse pendant que l’autre monte.'),
+  tempo('Au tempo', 'Dans une playlist, le morceau suivant démarre au tempo du précédent, temps sur temps, '
+      'puis revient au sien. Fondu simple ailleurs, ou si les deux tempos sont trop éloignés.');
+
+  const Transition(this.nom, this.detail);
+  final String nom;
+  final String detail;
 }
 
 /// Les préférences de l'utilisateur.
@@ -89,7 +91,10 @@ class Reglages extends ChangeNotifier {
   int salle = 0;
   bool homogene = false;
   double vitesse = 1;
-  int fondu = 0;
+  Transition transition = Transition.aucune;
+
+  /// Durée du croisement, en secondes.
+  int fondu = 8;
 
   /// null : la question n'a pas encore été posée.
   bool? enLigne;
@@ -108,7 +113,10 @@ class Reglages extends ChangeNotifier {
     salle = r['salle'] as int? ?? 0;
     homogene = r['homogene'] == true;
     vitesse = (r['vitesse'] as num?)?.toDouble() ?? 1;
-    fondu = r['fondu'] as int? ?? 0;
+    final secondes = r['fondu'] as int? ?? 0;
+    // Jusqu'à la 0.6, le fondu n'était qu'une durée, nulle s'il était coupé.
+    transition = Transition.values.asNameMap()[r['transition']] ?? (secondes > 0 ? Transition.fondu : Transition.aucune);
+    fondu = secondes == 0 ? 8 : secondes.clamp(2, 12);
     enLigne = r['enLigne'] as bool?;
   }
 
@@ -138,6 +146,7 @@ class Reglages extends ChangeNotifier {
       'salle': salle,
       'homogene': homogene,
       'vitesse': vitesse,
+      'transition': transition.name,
       'fondu': fondu,
       'enLigne': enLigne,
     };

@@ -52,6 +52,10 @@ class Carnet extends ChangeNotifier {
 
   final Map<String, InfosMorceau> infos = {};
 
+  /// Style choisi à la main pour un morceau (sa clé) ou trouvé en ligne pour un artiste
+  /// (voir `cleArtiste`) ; vide : cherché, rien trouvé.
+  final Map<String, String> styles = {};
+
   /// Augmente à chaque changement de [infos] : évite de tout reclasser pour rien.
   int versionInfos = 0;
 
@@ -62,10 +66,11 @@ class Carnet extends ChangeNotifier {
   static Future<Carnet> ouvrir() async {
     final base = await openDatabase(
       p.join(await getDatabasesPath(), 'sillon.db'),
-      version: 3,
+      version: 4,
       onUpgrade: (db, avant, _) async {
         if (avant < 2) await _creerV2(db);
         if (avant < 3) await _creerV3(db);
+        if (avant < 4) await _creerV4(db);
       },
       onCreate: (db, _) async {
         final lot = db.batch()
@@ -83,6 +88,7 @@ class Carnet extends ChangeNotifier {
         await lot.commit(noResult: true);
         await _creerV2(db);
         await _creerV3(db);
+        await _creerV4(db);
       },
     );
     final carnet = Carnet(base);
@@ -98,6 +104,12 @@ class Carnet extends ChangeNotifier {
 
   static Future<void> _creerV3(Database db) =>
       db.execute('CREATE TABLE retires (cle TEXT PRIMARY KEY, date INTEGER NOT NULL)');
+
+  static Future<void> _creerV4(Database db) async {
+    await db.execute('CREATE TABLE styles (cle TEXT PRIMARY KEY, style TEXT NOT NULL)');
+    // Recalculable : ne fait pas partie de la sauvegarde.
+    await db.execute('CREATE TABLE rythmes (cle TEXT PRIMARY KEY, mesure TEXT NOT NULL)');
+  }
 
   Future<void> _lire(Database db) async {
     favoris.addAll((await db.query('favoris', orderBy: 'date DESC')).map((l) => l['cle']! as String));
@@ -116,6 +128,9 @@ class Carnet extends ChangeNotifier {
     retires.addAll((await db.query('retires', orderBy: 'date DESC')).map((l) => l['cle']! as String));
     for (final l in await db.query('infos')) {
       infos[l['cle']! as String] = InfosMorceau.depuisLigne(l);
+    }
+    for (final l in await db.query('styles')) {
+      styles[l['cle']! as String] = l['style']! as String;
     }
     for (final l in await db.query('etat')) {
       _etat[l['nom']! as String] = l['valeur']! as String;
@@ -307,6 +322,42 @@ class Carnet extends ChangeNotifier {
     }
   }
 
+  // Styles et rythmes
+
+  /// Range ces clés dans [style] ; null : oublie ce qu'on en savait.
+  Future<void> noterStyle(Iterable<String> cles, String? style) async {
+    final toutes = cles.toList();
+    for (final c in toutes) {
+      style == null ? styles.remove(c) : styles[c] = style;
+    }
+    notifyListeners();
+    await _base?.transaction((t) async {
+      final lot = t.batch();
+      for (final c in toutes) {
+        if (style == null) {
+          lot.delete('styles', where: 'cle = ?', whereArgs: [c]);
+        } else {
+          lot.insert('styles', {'cle': c, 'style': style}, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+      await lot.commit(noResult: true);
+    });
+  }
+
+  /// null : jamais mesuré.
+  Future<Object?> lireRythme(String cle) async {
+    final l = await _base?.query('rythmes', where: 'cle = ?', whereArgs: [cle]);
+    return l == null || l.isEmpty ? null : jsonDecode(l.first['mesure']! as String);
+  }
+
+  Future<void> noterRythme(String cle, Object mesure) async {
+    await _base?.insert(
+      'rythmes',
+      {'cle': cle, 'mesure': jsonEncode(mesure)},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
   // Sauvegarde
 
   static const _tables = [
@@ -318,6 +369,7 @@ class Carnet extends ChangeNotifier {
     'infos',
     'paroles',
     'retires',
+    'styles',
     'etat',
   ];
 
@@ -355,6 +407,7 @@ class Carnet extends ChangeNotifier {
     _derniereEcoute.clear();
     infos.clear();
     retires.clear();
+    styles.clear();
     _etat.clear();
     await _lire(_base);
     versionInfos++;

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../modeles.dart';
 import 'carnet.dart';
 import 'android.dart';
+import 'styles.dart';
 
 enum EtatBibliotheque { chargement, aAutoriser, prete }
 
@@ -104,6 +105,27 @@ class Bibliotheque extends ChangeNotifier {
 
   /// Retrouve les morceaux encore présents sur le téléphone, dans l'ordre donné.
   List<Morceau> retrouver(Iterable<String> cles) => [for (final c in cles) ?_parCle[c]];
+
+  /// Choisi à la main, sinon celui du fichier, sinon celui de l'artiste ; null : inconnu.
+  String? styleDe(Morceau m) {
+    final choisi = _carnet.styles[m.cle] ?? styleDuGenre(m.genre) ?? _carnet.styles[cleArtiste(m.artiste)];
+    return choisi == null || choisi.isEmpty ? null : choisi;
+  }
+
+  /// Une playlist par style, la plus fournie en premier. Le dernier groupe, au nom vide,
+  /// réunit les morceaux sans style.
+  List<Groupe> get parStyle {
+    final paquets = <String, List<Morceau>>{};
+    for (final m in morceaux) {
+      (paquets[styleDe(m) ?? ''] ??= []).add(m);
+    }
+    final sans = paquets.remove('');
+    return [
+      for (final e in paquets.entries.toList()..sort((a, b) => b.value.length.compareTo(a.value.length)))
+        Groupe(e.key, compter(e.value.length, 'titre'), e.value),
+      if (sans != null) Groupe('', compter(sans.length, 'titre'), sans),
+    ];
+  }
 
   Groupe albumDe(Morceau m) => albums.firstWhere(
         (a) => a.morceaux.first.cleAlbum == m.cleAlbum,

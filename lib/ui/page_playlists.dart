@@ -48,7 +48,7 @@ class PagePlaylists extends StatelessWidget {
         ],
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge([s.carnet, s.bibliotheque]),
+        listenable: Listenable.merge([s.carnet, s.bibliotheque, s.infos]),
         builder: (context, _) => ListView(children: [
           for (final a in _Auto.values)
             ListTile(
@@ -80,6 +80,24 @@ class PagePlaylists extends StatelessWidget {
                 onTap: () => ouvrir(context, PagePlaylist(pl)),
               );
             }),
+          const Divider(indent: 16, endIndent: 16, height: 24),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text('Par style', style: Theme.of(context).textTheme.titleLarge),
+          ),
+          if (s.infos.stylesEnAttente case final n when n > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Style à trouver en ligne pour ${compter(n, 'artiste')}',
+                  style: Theme.of(context).textTheme.bodyMedium),
+            ),
+          for (final g in s.bibliotheque.parStyle)
+            ListTile(
+              leading: Pochette(g.morceaux.first, cote: 48),
+              title: Text(g.nom.isEmpty ? 'Sans style' : g.nom),
+              subtitle: Text(g.detail),
+              onTap: () => ouvrir(context, _PageStyle(g.nom)),
+            ),
         ]),
       ),
     );
@@ -100,7 +118,42 @@ class _PageAuto extends StatelessWidget {
         listenable: Listenable.merge([s.carnet, s.bibliotheque]),
         builder: (context, _) {
           final liste = auto.morceaux(s);
-          return liste.isEmpty ? Vide(auto.vide) : ListeMorceaux(liste);
+          return liste.isEmpty ? Vide(auto.vide) : ListeMorceaux(liste, enPlaylist: true);
+        },
+      ),
+      bottomNavigationBar: const SafeArea(child: MiniLecteur()),
+    );
+  }
+}
+
+/// Tous les morceaux d'un style ; nom vide : ceux qui n'en ont pas.
+class _PageStyle extends StatelessWidget {
+  const _PageStyle(this.nom);
+
+  final String nom;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.de(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(nom.isEmpty ? 'Sans style' : nom)),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([s.carnet, s.bibliotheque]),
+        builder: (context, _) {
+          final liste = s.bibliotheque.parStyle.where((g) => g.nom == nom).firstOrNull?.morceaux ?? const [];
+          if (liste.isEmpty) return const Vide('Plus aucun morceau ici.');
+          return ListeMorceaux(
+            liste,
+            enPlaylist: true,
+            parStyle: true,
+            enTete: nom.isNotEmpty
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Text('Un appui long permet d’en choisir plusieurs et de leur donner un style.',
+                        style: Theme.of(context).textTheme.bodyMedium),
+                  ),
+          );
         },
       ),
       bottomNavigationBar: const SafeArea(child: MiniLecteur()),
@@ -197,7 +250,7 @@ class _PagePlaylistState extends State<PagePlaylist> {
                         trailing: const Icon(Icons.drag_handle),
                       ),
                     )
-                  : ListeMorceaux(liste, playlist: pl),
+                  : ListeMorceaux(liste, playlist: pl, enPlaylist: true),
           bottomNavigationBar: const SafeArea(child: MiniLecteur()),
         );
       },

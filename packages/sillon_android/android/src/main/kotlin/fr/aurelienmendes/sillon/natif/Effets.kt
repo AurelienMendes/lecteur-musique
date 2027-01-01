@@ -7,9 +7,8 @@ import android.media.audiofx.Virtualizer
 import android.util.Log
 import kotlin.math.sqrt
 
-/** Effets sonores posés sur la session audio du lecteur. */
-object Effets {
-    private var session = 0
+/** Effets sonores posés sur une session audio. Pendant une transition, il y en a deux. */
+class Effets private constructor(private val session: Int) {
     private var bandes = 0
     private var traitement: DynamicsProcessing? = null
     private var basses: BassBoost? = null
@@ -24,8 +23,7 @@ object Effets {
      * @param salle une constante de PresetReverb (0 : aucune)
      * @param homogene rapproche le volume des passages faibles et forts
      */
-    fun appliquer(
-        nouvelleSession: Int,
+    private fun appliquer(
         actif: Boolean,
         frequences: List<Double>,
         gains: List<Double>,
@@ -34,10 +32,8 @@ object Effets {
         salle: Int,
         homogene: Boolean,
     ) {
-        if (nouvelleSession != session || frequences.size != bandes) liberer()
-        session = nouvelleSession
+        if (frequences.size != bandes) liberer()
         bandes = frequences.size
-        if (session == 0) return
 
         essayer("égaliseur") {
             if (!actif && !homogene) {
@@ -123,6 +119,29 @@ object Effets {
             action()
         } catch (e: RuntimeException) {
             Log.w("Sillon", "Effet indisponible : $nom", e)
+        }
+    }
+
+    companion object {
+        private val parSession = HashMap<Int, Effets>()
+
+        fun appliquer(
+            session: Int,
+            actif: Boolean,
+            frequences: List<Double>,
+            gains: List<Double>,
+            graves: Int,
+            espace: Int,
+            salle: Int,
+            homogene: Boolean,
+        ) {
+            if (session == 0) return
+            parSession.getOrPut(session) { Effets(session) }
+                .appliquer(actif, frequences, gains, graves, espace, salle, homogene)
+        }
+
+        fun liberer(session: Int) {
+            parSession.remove(session)?.liberer()
         }
     }
 }

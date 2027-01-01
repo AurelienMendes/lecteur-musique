@@ -38,6 +38,12 @@ class Android {
 
   Future<void> effets(Map<String, Object> reglages) => _canal.invokeMethod<void>('effets', reglages);
 
+  /// Le lecteur a fermé cette session audio.
+  Future<void> libererEffets(int session) => _canal.invokeMethod<void>('libererEffets', {'session': session});
+
+  /// Mesures du son d'un morceau, pour en trouver le tempo ; null s'il est illisible.
+  Future<Map<String, Object?>?> rythme(int id) => _canal.invokeMapMethod<String, Object?>('rythme', {'id': id});
+
   Future<void> widget({String? titre, String? artiste, required bool joue, Uint8List? pochette}) =>
       _canal.invokeMethod<void>('widget', {
         'titre': titre,

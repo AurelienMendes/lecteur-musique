@@ -237,6 +237,13 @@ verifier(trouver("Alley Oop\nChris Patrick", 20), "« From the Movie… » est r
 verifier("GOAT" in pochettes, "sa pochette arrive")
 capture("07b-infos-en-ligne")
 print(shell("logcat -d -s flutter | grep 'Web :' | tail -12"))
+for _ in range(50):
+    styles = shell("logcat -d -s flutter | grep 'Style :'")
+    if "Daft Punk" in styles and "Aiglons" in styles:
+        break
+    time.sleep(5)
+print(styles)
+verifier(re.search(r"Style : (?!inconnu)[^(]*\(Daft Punk", styles), "le style d'un artiste est trouvé en ligne")
 shell("cmd connectivity airplane-mode enable")
 tache = re.search(rf"taskId=(\d+)[^\n]*{re.escape(PAQUET)}", shell("am stack list"))
 verifier(tache, "tâche de l'appli trouvée")
@@ -369,6 +376,99 @@ if mini:
     shell(f"input tap 300 {mini[1]}")
 time.sleep(3)
 capture("14-lecture-sombre")
+
+
+# Transitions : deux rythmes fabriqués dont on connaît chaque temps, à la microseconde.
+def rythme(fichier, titre, bpm, debut, duree):
+    import array
+    import math
+    import random
+    import wave
+    f = 44100
+    hasard = random.Random(bpm)
+    son = [hasard.gauss(0, .01) if debut <= i / f < duree - 2 else 0.0 for i in range(duree * f)]
+    caisse = [math.sin(2 * math.pi * (50 * i / f + 6 * (1 - math.exp(-40 * i / f)))) * math.exp(-i / f / .07) * .7
+              for i in range(f // 4)]
+    claire = [hasard.gauss(0, .3) * math.exp(-i / f / .05) for i in range(f // 6)]
+    charley = [hasard.gauss(0, .1) * math.exp(-i / f / .015) for i in range(f // 16)]
+    croche = 0
+    while (t := debut + croche * 30 / bpm) < duree - 2.3:
+        for quand, quoi in ((croche % 8 in (0, 4, 5), caisse), (croche % 4 == 2, claire), (True, charley)):
+            if quand:
+                i0 = round(t * f)
+                for i, v in enumerate(quoi):
+                    son[i0 + i] += v
+        croche += 1
+    with wave.open("rythme.wav", "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(f)
+        w.writeframes(array.array("h", [int(max(-1, min(1, v)) * 32000) for v in son]).tobytes())
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "rythme.wav", "-b:a", "192k", "-metadata", f"title={titre}",
+                    "-metadata", "artist=Duo Tempo", "-metadata", "genre=Zouk", fichier], check=True)
+    adb("push", fichier, f"/sdcard/Download/{fichier}")
+
+
+def journal(motif):
+    return shell(f"logcat -d -s flutter | grep '{motif}'").strip()
+
+
+DEBUTS = {100: .5, 106: .8}
+for bpm, d in DEBUTS.items():
+    rythme(f"cadence{bpm}.mp3", f"Cadence {bpm}", bpm, d, 50)
+shell("content call --uri content://media --method scan_volume --arg external_primary")
+time.sleep(3)
+shell(f"am force-stop {PAQUET}")
+shell("logcat -G 4M")
+adb("logcat", "-c")
+shell(f"am start -W -n {PAQUET}/.MainActivity")
+time.sleep(8)
+toucher("Réglages")
+toucher("Son")
+for _ in range(3):
+    shell("input swipe 500 1800 500 500 200")
+    time.sleep(1)
+toucher("Au tempo")
+capture("15-transition")
+shell("input keyevent BACK")
+time.sleep(1)
+shell("input keyevent BACK")
+time.sleep(1)
+toucher("Playlists")
+for _ in range(2):
+    shell("input swipe 500 1500 500 500 200")
+    time.sleep(1)
+capture("16-styles")
+toucher("Zouk et kompa")
+time.sleep(1)
+capture("17-un-style")
+toucher("Cadence 100")
+shell("input keyevent HOME")
+for _ in range(30):
+    time.sleep(5)
+    if "retrouvé" in journal("Transition :"):
+        break
+trace = journal("Transition :") + "\n" + journal("Rythme :")
+print(trace)
+for bpm in DEBUTS:
+    m = re.search(rf"Rythme : ([\d.]+) \([\d.]+\) puis ([\d.]+) .*Cadence {bpm}\)", trace)
+    verifier(m and all(abs(float(x) - bpm) < .3 for x in m.groups()), f"tempo de {bpm} mesuré")
+m = re.search(r"au tempo, à ([\d.]+) s vers ([\d.]+) s", trace)
+verifier(m, "transition au tempo prévue")
+if m:
+    for bpm, position in zip(DEBUTS, map(float, m.groups())):
+        ecart = (position - DEBUTS[bpm]) * bpm / 60 % 1
+        ecart = (ecart - (ecart > .5)) * 60 / bpm
+        print(f"Raccord à {ecart * 1000:.0f} ms d'un vrai temps de Cadence {bpm}")
+        verifier(abs(ecart) < .03, f"le raccord tombe sur un temps de Cadence {bpm}")
+m = re.search(r"calée à (-?\d+) ms", trace)
+verifier(m and abs(int(m[1])) <= 25, "les deux morceaux battent ensemble, appli en arrière-plan")
+verifier("retrouvé" in trace, "le second morceau revient à son tempo")
+verifier(joue() and "Cadence 106" in titre(), "le morceau suivant joue et s'affiche")
+shell(f"am start -W -n {PAQUET}/.MainActivity")
+time.sleep(3)
+capture("18-apres-transition")
+
 if PAQUET in shell("logcat -d -b crash"):
     echec("Plantage pendant l'essai")
 bilan()

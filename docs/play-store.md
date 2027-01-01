@@ -10,7 +10,7 @@ Sillon lit la musique déjà présente sur votre téléphone. Pas de compte, pas
 
 - Titres, albums, artistes, dossiers et playlists
 - Lecture écran éteint, dans une autre appli ou appli fermée
-- Égaliseur 5 ou 10 bandes, basses, réverbération, vitesse, fondu
+- Égaliseur 5 ou 10 bandes, basses, réverbération, vitesse, fondu enchaîné, transition calée sur le tempo
 - Paroles synchronisées
 - Infos et pochettes manquantes complétées en ligne, si vous l'acceptez
 - Minuterie de sommeil, widget, Android Auto

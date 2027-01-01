@@ -16,6 +16,8 @@ class ListeMorceaux extends StatefulWidget {
     this.playlist,
     this.numeros = false,
     this.boutons = true,
+    this.enPlaylist = false,
+    this.parStyle = false,
   });
 
   final List<Morceau> morceaux;
@@ -28,6 +30,12 @@ class ListeMorceaux extends StatefulWidget {
   /// Numéro de piste à la place de la pochette (page d'un album).
   final bool numeros;
   final bool boutons;
+
+  /// Lancée d'ici, la musique peut s'enchaîner au tempo.
+  final bool enPlaylist;
+
+  /// Page d'un style : la sélection permet d'en changer.
+  final bool parStyle;
 
   @override
   State<ListeMorceaux> createState() => _ListeMorceauxState();
@@ -76,7 +84,7 @@ class _ListeMorceauxState extends State<ListeMorceaux> {
                   choisi: _choisis.isEmpty ? null : _choisis.contains(m.cle),
                   playlist: widget.playlist,
                   onLong: () => _choisir(m),
-                  onTap: () => _choisis.isEmpty ? lecteur.jouer(liste, debut: i - 1) : _choisir(m),
+                  onTap: () => _choisis.isEmpty ? lecteur.jouer(liste, debut: i - 1, playlist: widget.enPlaylist) : _choisir(m),
                 );
               },
             ),
@@ -96,7 +104,7 @@ class _ListeMorceauxState extends State<ListeMorceaux> {
           child: Row(children: [
             Expanded(
               child: FilledButton.icon(
-                onPressed: () => lecteur.jouer(liste, debut: 0, melange: false),
+                onPressed: () => lecteur.jouer(liste, debut: 0, melange: false, playlist: widget.enPlaylist),
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('Lire'),
               ),
@@ -104,7 +112,7 @@ class _ListeMorceauxState extends State<ListeMorceaux> {
             const SizedBox(width: 12),
             Expanded(
               child: FilledButton.tonalIcon(
-                onPressed: () => lecteur.jouer(liste, melange: true),
+                onPressed: () => lecteur.jouer(liste, melange: true, playlist: widget.enPlaylist),
                 icon: const Icon(Icons.shuffle),
                 label: const Text('Mélanger'),
               ),
@@ -154,6 +162,15 @@ class _ListeMorceauxState extends State<ListeMorceaux> {
           },
           icon: const Icon(Icons.playlist_add),
         ),
+        if (widget.parStyle)
+          IconButton(
+            tooltip: 'Changer le style',
+            onPressed: () async {
+              await choisirStyle(context, choix());
+              if (mounted) _fini();
+            },
+            icon: const Icon(Icons.sell_outlined),
+          ),
         IconButton(
           tooltip: 'Retirer de la bibliothèque',
           onPressed: () {

@@ -10,6 +10,7 @@ import 'bibliotheque.dart';
 import 'carnet.dart';
 import 'identification.dart';
 import 'reglages.dart';
+import 'styles.dart';
 import 'web.dart';
 
 /// Complète les morceaux mal renseignés. MusicBrainz et le Cover Art Archive donnent
@@ -78,6 +79,7 @@ class InfosEnLigne extends ChangeNotifier {
         await _completer(aFaire.first);
       }
       await _chercherPochettes();
+      await _chercherStyles();
       if (_reportes.isNotEmpty || _aIllustrer.isNotEmpty) throw const HorsLigne();
       horsLigne = false;
     } on HorsLigne {
@@ -215,6 +217,47 @@ class InfosEnLigne extends ChangeNotifier {
     }
   }
 
+  /// Artistes dont le style reste à trouver, avec un de leurs morceaux.
+  Map<String, Morceau> get _artistesSansStyle => {
+        for (final m in _bibliotheque.morceaux)
+          if (m.artiste != Morceau.artisteInconnu &&
+              _bibliotheque.styleDe(m) == null &&
+              !_carnet.styles.containsKey(cleArtiste(m.artiste)))
+            cleArtiste(m.artiste): m,
+      };
+
+  int get stylesEnAttente => _reglages.enLigne != true ? 0 : _artistesSansStyle.length;
+
+  /// Le style des morceaux qui n'en ont pas dans leur fichier : celui de leur artiste.
+  Future<void> _chercherStyles() async {
+    for (final MapEntry(key: cle, value: m) in _artistesSansStyle.entries) {
+      if (_reglages.enLigne != true) return;
+      final nom = nettoyerArtiste(m.artiste);
+      // « Zoé Lune & Max » n'existe pas toujours en tant que groupe.
+      final premier = nom.split(RegExp(r'\s*[,;/&]\s*')).first;
+      String? style;
+      for (final n in {nom, if (premier.isNotEmpty) premier}) {
+        style ??= lireStyleMusicBrainz(
+          await _insister(Uri.https('musicbrainz.org', '/ws/2/artist', {
+            'query': 'artist:"${simplifier(n)}" OR alias:"${simplifier(n)}"',
+            'fmt': 'json',
+            'limit': '5',
+          })),
+          n,
+        );
+      }
+      if (style == null) {
+        try {
+          style = lireStyleAudioDb(await _ficheAudioDb((titre: m.titre, artiste: nom)));
+        } on HorsLigne {
+          // Source d'appoint : on fait sans.
+        }
+      }
+      debugPrint('Style : ${style ?? 'inconnu'} (${m.artiste})');
+      await _carnet.noterStyle([cle], style ?? '');
+    }
+  }
+
   /// Les versions précédentes abandonnaient trop tôt : on remet tous les morceaux
   /// reconnus sans pochette dans la liste, une fois.
   Future<void> _reprendreSansPochette() async {
@@ -294,21 +337,25 @@ class InfosEnLigne extends ChangeNotifier {
     return (notes: notes(fini: true), complet: complet);
   }
 
-  /// Quand il est chargé, MusicBrainz refuse au hasard la plupart des recherches et demande
-  /// de réessayer une seconde plus tard. On insiste donc, à son rythme.
   Future<List<Candidat>> _musicBrainz(List<Hypothese> pistes, [Duration duree = Duration.zero]) async {
     final adresse = Uri.https('musicbrainz.org', '/ws/2/recording', {
       'query': questionMusicBrainz(pistes, duree),
       'fmt': 'json',
       'limit': '50',
     });
+    return lireMusicBrainz(await _insister(adresse));
+  }
+
+  /// Quand il est chargé, MusicBrainz refuse au hasard la plupart des recherches et demande
+  /// de réessayer une seconde plus tard. On insiste donc, à son rythme.
+  Future<Object?> _insister(Uri adresse) async {
     for (var essai = 1; essai <= 20; essai++) {
       if (DateTime.now().isBefore(_musicBrainzEnPanne)) throw const HorsLigne();
       await _attendreCreneau();
       try {
         final json = await _web.json(adresse, insister: false);
         if (essai > 1) debugPrint('MusicBrainz : réponse au $essaiᵉ essai');
-        return lireMusicBrainz(json);
+        return json;
       } on Sature catch (e) {
         if (e.attente > _rythme) _prochainCreneau = DateTime.now().add(e.attente);
       } on HorsLigne {
@@ -371,17 +418,19 @@ class InfosEnLigne extends ChangeNotifier {
     return null;
   }
 
-  Future<List<Candidat>> _audioDb(Hypothese h) async {
+  Future<List<Candidat>> _audioDb(Hypothese h) async => lireAudioDb(await _ficheAudioDb(h));
+
+  Future<Object?> _ficheAudioDb(Hypothese h) async {
     if (DateTime.now().isBefore(_audioDbEnPanne)) throw const HorsLigne();
     // 30 requêtes par minute au plus.
     final attente = _derniereAudioDb.add(const Duration(milliseconds: 2100)).difference(DateTime.now());
     if (attente > Duration.zero) await Future<void>.delayed(attente);
     _derniereAudioDb = DateTime.now();
     try {
-      return lireAudioDb(await _web.json(Uri.https(_hoteAudioDb, '$_cheminAudioDb/searchtrack.php', {
+      return await _web.json(Uri.https(_hoteAudioDb, '$_cheminAudioDb/searchtrack.php', {
         's': h.artiste,
         't': h.titre,
-      })));
+      }));
     } on HorsLigne {
       _audioDbEnPanne = DateTime.now().add(const Duration(minutes: 3));
       rethrow;

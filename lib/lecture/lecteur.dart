@@ -9,8 +9,10 @@ import 'package:just_audio/just_audio.dart';
 import '../donnees/bibliotheque.dart';
 import '../donnees/carnet.dart';
 import '../donnees/reglages.dart';
+import '../donnees/rythmes.dart';
 import '../modeles.dart';
 import 'ordre.dart';
+import 'rythme.dart';
 
 typedef Entree = Place<Morceau>;
 
@@ -20,15 +22,24 @@ typedef Entree = Place<Morceau>;
 /// La file est toujours dans l'ordre réel de lecture. Le mode aléatoire la
 /// réorganise et garde l'ordre d'origine pour y revenir.
 class Lecteur extends BaseAudioHandler with SeekHandler {
-  Lecteur(this._bibliotheque, this._carnet, this._reglages) {
+  Lecteur(this._bibliotheque, this._carnet, this._reglages, this._rythmes) {
     _initialiser();
   }
 
   final Bibliotheque _bibliotheque;
   final Carnet _carnet;
   final Reglages _reglages;
+  final Rythmes _rythmes;
+
+  /// Le lecteur qu'on entend et qu'on commande.
+  AudioPlayer _audio = _nouveau();
+
+  /// Le second, chargé juste avant une transition. Il prend la place du premier quand le
+  /// morceau suivant démarre ; l'ancien finit son fondu puis se libère.
+  AudioPlayer? _renfort;
+
   // Un fichier illisible est sauté, sans boucler si toute la file l'est.
-  final _audio = AudioPlayer(maxSkipsOnError: 5);
+  static AudioPlayer _nouveau() => AudioPlayer(maxSkipsOnError: 5);
 
   final file = ValueNotifier<List<Entree>>(const []);
   final courant = ValueNotifier<Entree?>(null);
@@ -51,24 +62,51 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   bool _ecouteNotee = false;
   bool _restauree = false;
   int _derniereSauvegarde = 0;
-  int _session = 0;
+  final _sessions = <AudioPlayer, int>{};
+
+  /// La file vient d'une playlist : les transitions peuvent se caler sur le tempo.
+  bool _dePlaylist = false;
   Future<void>? _preparation;
 
-  Stream<Duration> get positions => _audio.positionStream;
+  final _positions = StreamController<Duration>.broadcast();
+  Stream<Duration> get positions => _positions.stream;
   Duration get position => _audio.position;
   Duration get duree => _audio.duration ?? courant.value?.contenu.duree ?? Duration.zero;
 
   Future<void> _initialiser() async {
-    _audio.playbackEventStream.listen((_) => _diffuser());
-    _audio.playingStream.listen((joue) {
+    _ecouter(_audio);
+    _reglages.addListener(_surReglages);
+    _bibliotheque.addListener(_surBibliotheque);
+    _surReglages();
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+  }
+
+  /// Chaque lecteur est suivi, mais seul celui qu'on entend a son mot à dire.
+  void _ecouter(AudioPlayer lecteur) {
+    bool muet() => lecteur != _audio;
+    lecteur.playbackEventStream.listen((_) {
+      if (!muet()) _diffuser();
+    });
+    lecteur.playingStream.listen((joue) {
+      if (muet()) return;
+      // Appel, casque débranché… : l'ancien morceau s'arrête aussi.
+      if (!joue) _couper();
       enLecture.value = joue;
       _diffuser();
       _montrerWidget();
       if (!joue) _garderPosition();
     });
-    _audio.currentIndexStream.listen((_) => _suivreIndex());
-    _audio.positionStream.listen(_surPosition);
-    _audio.positionDiscontinuityStream.listen((d) {
+    lecteur.currentIndexStream.listen((_) {
+      if (!muet()) _suivreIndex();
+    });
+    lecteur.positionStream.listen((p) {
+      if (muet()) return;
+      _positions.add(p);
+      _surPosition(p);
+    });
+    lecteur.positionDiscontinuityStream.listen((d) {
+      if (muet()) return;
       if (d.reason == PositionDiscontinuityReason.autoAdvance) {
         _ecouteNotee = false;
         if (arretFinMorceau.value) {
@@ -77,26 +115,30 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
         }
       }
     });
-    _audio.processingStateStream.listen((etat) {
+    lecteur.processingStateStream.listen((etat) {
+      if (muet()) return;
       if (etat == ProcessingState.completed) {
         annulerMinuterie();
         pause();
         _audio.seek(Duration.zero, index: 0);
       }
     });
-    _audio.errorStream.listen((e) {
+    lecteur.errorStream.listen((e) {
       debugPrint('Lecture impossible : $e');
+      if (muet()) return;
       _erreurs.add('Fichier illisible, passage au morceau suivant');
     });
-    _audio.androidAudioSessionIdStream.listen((id) {
-      _session = id ?? 0;
+    lecteur.androidAudioSessionIdStream.listen((id) {
+      if (id == null || id == 0 || _sessions[lecteur] == id) return;
+      _oublierSession(lecteur);
+      _sessions[lecteur] = id;
       _appliquerEffets();
     });
-    _reglages.addListener(_surReglages);
-    _bibliotheque.addListener(_surBibliotheque);
-    _surReglages();
-    final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
+  }
+
+  void _oublierSession(AudioPlayer lecteur) {
+    final ancienne = _sessions.remove(lecteur);
+    if (ancienne != null) _bibliotheque.android.libererEffets(ancienne).ignore();
   }
 
   /// Lit la bibliothèque et reprend la dernière file. Appelé au démarrage, même sans
@@ -109,27 +151,32 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   // Effets et réglages
 
   void _surReglages() {
-    if (_audio.speed != _reglages.vitesse) _audio.setSpeed(_reglages.vitesse);
-    if (_reglages.fondu == 0 && _audio.volume != 1) _audio.setVolume(1);
+    final croisement = (_reglages.transition, _reglages.fondu, _reglages.vitesse);
+    if (croisement != _croisement) {
+      _croisement = croisement;
+      _couper();
+      if (_audio.speed != _reglages.vitesse) _audio.setSpeed(_reglages.vitesse);
+    }
     _appliquerEffets();
   }
 
   Future<void> _appliquerEffets() async {
     final r = _reglages;
-    if (_session == 0) return;
-    try {
-      await _bibliotheque.android.effets({
-        'session': _session,
-        'actif': r.egaliseur,
-        'frequences': r.gains.length == 5 ? frequences5 : frequences10,
-        'gains': r.gains,
-        'graves': r.graves,
-        'espace': r.espace,
-        'salle': r.salle,
-        'homogene': r.homogene,
-      });
-    } on Exception catch (e) {
-      debugPrint('Effets impossibles : $e');
+    for (final session in [..._sessions.values]) {
+      try {
+        await _bibliotheque.android.effets({
+          'session': session,
+          'actif': r.egaliseur,
+          'frequences': r.gains.length == 5 ? frequences5 : frequences10,
+          'gains': r.gains,
+          'graves': r.graves,
+          'espace': r.espace,
+          'salle': r.salle,
+          'homogene': r.homogene,
+        });
+      } on Exception catch (e) {
+        debugPrint('Effets impossibles : $e');
+      }
     }
   }
 
@@ -163,8 +210,9 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   // Lancer la lecture
 
   /// Remplace la file par [liste] et joue à partir de [debut].
-  Future<void> jouer(List<Morceau> liste, {int? debut, bool? melange}) async {
+  Future<void> jouer(List<Morceau> liste, {int? debut, bool? melange, bool playlist = false}) async {
     if (liste.isEmpty) return;
+    _dePlaylist = playlist;
     aleatoire.value = melange ?? aleatoire.value;
     final entrees = liste.map(Entree.new).toList();
     // « Mélanger » sans morceau choisi : on en tire un au sort.
@@ -178,6 +226,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> _installer(List<Entree> nouvelle, Entree premier, [Duration position = Duration.zero]) async {
+    _couper();
     _fileEnTravaux = true;
     file.value = nouvelle;
     _changerCourant(premier);
@@ -216,6 +265,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     };
     if (entrees.isEmpty) return;
     final nouvelle = [for (final c in cles.toSet()) ?entrees[c]];
+    _dePlaylist = garde['playlist'] == true;
     _origine = [for (final c in (garde['origine'] as List).cast<String>().toSet()) ?entrees[c]];
     final trouve = entrees[repere['cle']];
     await _installer(
@@ -274,6 +324,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> vider() async {
+    _couper();
     await _audio.stop();
     _fileEnTravaux = true;
     file.value = const [];
@@ -285,6 +336,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> _modifier(List<Entree> nouvelle, Future<void> Function() action) async {
+    _oublierPlan();
     _fileEnTravaux = true;
     file.value = nouvelle;
     try {
@@ -327,6 +379,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> _appliquerRepetition(LoopMode mode) {
+    _oublierPlan();
     repetition.value = mode;
     return _audio.setLoopMode(mode);
   }
@@ -353,6 +406,249 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     arretFinMorceau.value = false;
   }
 
+  // Passage d'un morceau au suivant
+
+  (Transition, int, double)? _croisement;
+
+  /// Le morceau en cours, celui qui le suivra, et comment passer de l'un à l'autre.
+  ({Entree de, Entree vers, Enchainement? comment})? _plan;
+  bool _planEnCours = false;
+  bool _renfortPret = false;
+  Timer? _declencheur;
+
+  /// L'ancien morceau, tant que son fondu n'est pas fini.
+  AudioPlayer? _sortant;
+  Timer? _melange;
+
+  /// Change à chaque abandon : ce qui était en attente s'arrête là.
+  int _tour = 0;
+
+  /// Temps que met le second lecteur à se faire entendre, appris à chaque transition.
+  double _reaction = .08;
+
+  static double _secondes(Duration d) => d.inMicroseconds / 1e6;
+  static Duration _duree(double s) => Duration(microseconds: (s * 1e6).round());
+
+  Entree? get _suivantAuto {
+    final ici = courant.value;
+    final f = file.value;
+    final i = ici == null ? -1 : f.indexOf(ici);
+    if (i < 0 || f.length < 2 || repetition.value == LoopMode.one || arretFinMorceau.value) return null;
+    if (i + 1 < f.length) return f[i + 1];
+    return repetition.value == LoopMode.all ? f.first : null;
+  }
+
+  /// Appelé plusieurs fois par seconde : prévoit la transition, charge le morceau suivant,
+  /// puis la déclenche à l'heure.
+  void _surveiller(Duration position) {
+    if (_reglages.transition == Transition.aucune || _fileEnTravaux || _sortant != null) return;
+    final ici = courant.value, suivant = _suivantAuto;
+    if (ici == null || suivant == null) return _oublierPlan();
+    if (_plan != null && (_plan!.de != ici || _plan!.vers != suivant)) _oublierPlan();
+    // Le temps de laisser passer quelqu'un qui cherche son morceau.
+    if (position < const Duration(seconds: 3)) return;
+    if (_plan == null) {
+      if (!_planEnCours) _prevoir(ici, suivant);
+      return;
+    }
+    final plan = _plan!.comment;
+    if (plan == null) return;
+    final vitesse = _reglages.vitesse;
+    final reste = (plan.depart - _secondes(position)) / vitesse;
+    // Trop tard (on a avancé à la main) : enchaînement simple.
+    if (reste < -.5) return;
+    if (reste < 12 && !_renfortPret) _charger(plan, suivant);
+    if (reste < 6 && plan.vitesseSortant != 1) {
+      final v = vitesse * (1 + (plan.vitesseSortant - 1) * (1 - reste / 6).clamp(0, 1));
+      if ((v - _audio.speed).abs() > .008 || reste < .8 && v != _audio.speed) _audio.setSpeed(v);
+    }
+    if (reste < 1.5 && _declencheur == null && _renfortPret) {
+      final delai = (plan.depart - _secondes(_audio.position)) / _audio.speed - _reaction;
+      _declencheur = Timer(_duree(max(0, delai)), () => _enchainer(plan, suivant));
+    }
+  }
+
+  Future<void> _prevoir(Entree de, Entree vers) async {
+    _planEnCours = true;
+    final tour = _tour;
+    try {
+      final a = await _rythmes.de(de.contenu);
+      final b = await _rythmes.de(vers.contenu);
+      if (tour != _tour || courant.value != de) return;
+      final dureeA = _secondes(duree);
+      final secondes = _reglages.fondu;
+      final cale = _reglages.transition == Transition.tempo && _dePlaylist && a != null && b != null
+          ? caler(a, b, dureeA, secondes)
+          : null;
+      final comment = cale ?? croiser(a, b, dureeA, _secondes(vers.contenu.duree), secondes);
+      _plan = (de: de, vers: vers, comment: comment);
+      debugPrint(comment == null
+          ? 'Transition : directe'
+          : 'Transition : ${comment.cale ? 'au tempo' : 'fondu'}, à ${comment.depart.toStringAsFixed(3)} s '
+              'vers ${comment.entree.toStringAsFixed(3)} s, pendant ${comment.duree.toStringAsFixed(1)} s, '
+              'vitesses ${comment.vitesseSortant.toStringAsFixed(3)} et ${comment.vitesseEntrant.toStringAsFixed(3)}');
+    } finally {
+      _planEnCours = false;
+    }
+  }
+
+  /// Charge la file dans le second lecteur, calé au bon endroit, sans bruit.
+  Future<void> _charger(Enchainement plan, Entree suivant) async {
+    _renfortPret = true;
+    final tour = _tour;
+    var renfort = _renfort;
+    if (renfort == null) {
+      renfort = _renfort = _nouveau();
+      _ecouter(renfort);
+    }
+    try {
+      await renfort.setVolume(0);
+      await renfort.setLoopMode(repetition.value);
+      // Un rien à côté : la mise au point qui suit le départ donne une mesure fraîche.
+      await renfort.setSpeed(_reglages.vitesse * plan.vitesseEntrant * (plan.cale ? 1.002 : 1));
+      await renfort.setAudioSources(
+        file.value.map(_source).toList(),
+        initialIndex: file.value.indexOf(suivant),
+        initialPosition: _duree(plan.entree),
+      );
+      if (tour != _tour) _liberer(renfort);
+    } on Object catch (e) {
+      debugPrint('Transition impossible : $e');
+      // L'enchaînement normal prendra le relais.
+      if (tour == _tour) _plan = (de: courant.value!, vers: suivant, comment: null);
+    }
+  }
+
+  /// Le second lecteur devient celui qu'on entend.
+  void _enchainer(Enchainement plan, Entree suivant) {
+    final entrant = _renfort;
+    if (entrant == null || !_audio.playing || _plan?.vers != suivant || _suivantAuto != suivant) return _oublierPlan();
+    if (entrant.processingState != ProcessingState.ready) return _oublierPlan();
+    final sortant = _audio;
+    _declencheur = null;
+    _plan = null;
+    _renfortPret = false;
+    _audio = entrant;
+    _renfort = sortant;
+    _sortant = sortant;
+    unawaited(entrant.play());
+    _changerCourant(suivant);
+    _diffuser();
+
+    final tour = _tour;
+    final chrono = Stopwatch()..start();
+    _melange = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      final x = (_secondes(chrono.elapsed) / plan.duree).clamp(0.0, 1.0);
+      // Puissance constante : pas de creux au milieu.
+      entrant.setVolume(sin(x * pi / 2));
+      sortant.setVolume(cos(x * pi / 2));
+      if (x == 1) _conclure(plan);
+    });
+    if (plan.cale) unawaited(_aligner(plan, sortant, entrant, tour, chrono));
+  }
+
+  /// Fait tomber les temps ensemble, comme un DJ : on mesure l'écart, et le morceau qui
+  /// entre accélère ou ralentit un instant pour le combler.
+  Future<void> _aligner(Enchainement plan, AudioPlayer sortant, AudioPlayer entrant, int tour, Stopwatch chrono) async {
+    final vitesse = _reglages.vitesse * plan.vitesseEntrant;
+    bool fini() => tour != _tour || _sortant != sortant || _secondes(chrono.elapsed) > plan.duree - 1;
+
+    /// En secondes réelles ; positif si l'entrant est en avance.
+    Future<double> mesurer() async {
+      await entrant.setSpeed(vitesse);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      return (_secondes(entrant.position) - plan.attendu(_secondes(sortant.position))) / vitesse;
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (fini()) return;
+    var ecart = await mesurer();
+    debugPrint('Transition : écart de départ ${(ecart * 1000).round()} ms');
+    _reaction = (_reaction - ecart * .7).clamp(0, .5);
+    // Trop loin pour un coup de pouce : on se replace, tant que l'entrant est presque muet.
+    if (ecart.abs() > .06 && !fini()) {
+      await entrant.seek(_duree(plan.attendu(_secondes(sortant.position)) + .05 * vitesse));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (fini()) return;
+      await entrant.setSpeed(vitesse * 1.002);
+      ecart = await mesurer();
+    }
+    for (var essai = 0; essai < 6 && ecart.abs() > .008 && !fini(); essai++) {
+      final pouce = (-ecart).clamp(-.05, .05);
+      await entrant.setSpeed(vitesse * (1 + pouce));
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (fini()) return;
+      await entrant.setSpeed(vitesse);
+      // Le nouveau réglage met un moment à atteindre le haut-parleur.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (fini()) return;
+      await entrant.setSpeed(vitesse * 1.002);
+      ecart = await mesurer();
+    }
+    debugPrint('Transition : calée à ${(ecart * 1000).round()} ms');
+  }
+
+  /// Fondu terminé : l'ancien lecteur se libère, le nouveau morceau revient à son tempo.
+  void _conclure(Enchainement plan) {
+    _tour++;
+    _melange?.cancel();
+    _melange = null;
+    final sortant = _sortant;
+    _sortant = null;
+    if (sortant != null) _liberer(sortant);
+    final cible = _reglages.vitesse;
+    final depart = cible * plan.vitesseEntrant;
+    if (!plan.cale) return;
+    const etapes = 16;
+    var etape = 0;
+    _retour = Timer.periodic(const Duration(milliseconds: 500), (t) {
+      etape++;
+      _audio.setSpeed(etape >= etapes ? cible : depart + (cible - depart) * etape / etapes);
+      if (etape < etapes) return;
+      t.cancel();
+      _retour = null;
+      debugPrint('Transition : tempo d’origine retrouvé');
+    });
+  }
+
+  Timer? _retour;
+
+  void _liberer(AudioPlayer lecteur) {
+    lecteur.stop().ignore();
+    _oublierSession(lecteur);
+  }
+
+  /// La file ou les réglages ont changé avant la transition : elle sera prévue à nouveau.
+  void _oublierPlan() {
+    if (_plan == null && !_planEnCours && !_renfortPret) return;
+    _tour++;
+    _plan = null;
+    _declencheur?.cancel();
+    _declencheur = null;
+    final renfort = _renfort;
+    if (_renfortPret && renfort != null) _liberer(renfort);
+    _renfortPret = false;
+    if (_retour == null && _sortant == null && _audio.speed != _reglages.vitesse) _audio.setSpeed(_reglages.vitesse);
+  }
+
+  /// Met fin tout de suite à une transition : on n'entend plus que le morceau affiché, à
+  /// sa vitesse normale.
+  void _couper() {
+    _oublierPlan();
+    final sortant = _sortant;
+    final modifie = sortant != null || _retour != null;
+    if (!modifie) return;
+    _tour++;
+    _melange?.cancel();
+    _melange = null;
+    _retour?.cancel();
+    _retour = null;
+    _sortant = null;
+    if (sortant != null) _liberer(sortant);
+    _audio.setVolume(1);
+    _audio.setSpeed(_reglages.vitesse);
+  }
+
   // Commandes : l'application, la notification, l'écran verrouillé et les casques
   // passent toutes par ici.
 
@@ -366,23 +662,33 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> pause() => _audio.pause();
+  Future<void> pause() {
+    _couper();
+    return _audio.pause();
+  }
 
   Future<void> basculer() => _audio.playing ? pause() : play();
 
   @override
   Future<void> stop() async {
+    _couper();
     _garderPosition();
     await _audio.stop();
     await super.stop();
   }
 
   @override
-  Future<void> seek(Duration position) => _audio.seek(position);
+  Future<void> seek(Duration position) => _aller(position);
+
+  /// Tout déplacement voulu par l'utilisateur met fin à la transition en cours.
+  Future<void> _aller(Duration position, {int? index}) {
+    _couper();
+    return _audio.seek(position, index: index);
+  }
 
   Future<void> decaler(Duration ecart) {
     final cible = _audio.position + ecart;
-    return _audio.seek(cible < Duration.zero ? Duration.zero : (cible > duree ? duree : cible));
+    return _aller(cible < Duration.zero ? Duration.zero : (cible > duree ? duree : cible));
   }
 
   @override
@@ -397,9 +703,9 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     final i = file.value.indexWhere((e) => e == courant.value);
     if (i < 0) return;
     if (i + 1 < file.value.length) {
-      await _audio.seek(Duration.zero, index: i + 1);
+      await _aller(Duration.zero, index: i + 1);
     } else if (repetition.value != LoopMode.off) {
-      await _audio.seek(Duration.zero, index: 0);
+      await _aller(Duration.zero, index: 0);
     }
   }
 
@@ -407,16 +713,16 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   Future<void> skipToPrevious() async {
     final i = file.value.indexWhere((e) => e == courant.value);
     if (i <= 0 || _audio.position > const Duration(seconds: 3)) {
-      await _audio.seek(Duration.zero);
+      await _aller(Duration.zero);
     } else {
-      await _audio.seek(Duration.zero, index: i - 1);
+      await _aller(Duration.zero, index: i - 1);
     }
   }
 
   @override
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= file.value.length) return;
-    await _audio.seek(Duration.zero, index: index);
+    await _aller(Duration.zero, index: index);
     unawaited(play());
   }
 
@@ -558,10 +864,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       _ecouteNotee = true;
       _carnet.noterEcoute(m);
     }
-    if (_reglages.fondu > 0) {
-      final v = volumeFondu(position, duree, _reglages.fondu);
-      if ((v - _audio.volume).abs() > .01) _audio.setVolume(v);
-    }
+    _surveiller(position);
     final maintenant = DateTime.now().millisecondsSinceEpoch;
     if (maintenant - _derniereSauvegarde > 15000) _garderPosition();
   }
@@ -595,6 +898,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   void _garderFile() => _carnet.ecrireEtat('file', {
         'cles': [for (final e in file.value) e.contenu.cle],
         'origine': [for (final e in _origine) e.contenu.cle],
+        'playlist': _dePlaylist,
       });
 
   void _garderModes() =>
