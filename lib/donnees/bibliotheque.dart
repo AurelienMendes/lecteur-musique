@@ -106,10 +106,17 @@ class Bibliotheque extends ChangeNotifier {
   /// Retrouve les morceaux encore présents sur le téléphone, dans l'ordre donné.
   List<Morceau> retrouver(Iterable<String> cles) => [for (final c in cles) ?_parCle[c]];
 
-  /// Choisi à la main, sinon celui du fichier, sinon celui de l'artiste ; null : inconnu.
+  final _evidents = Expando<String>();
+
+  /// Choisi à la main, sinon évident (dessin animé, comptine), sinon celui du fichier, de
+  /// l'artiste ou du titre ; null : inconnu.
   String? styleDe(Morceau m) {
-    final choisi = _carnet.styles[m.cle] ?? styleDuGenre(m.genre) ?? _carnet.styles[cleArtiste(m.artiste)];
-    return choisi == null || choisi.isEmpty ? null : choisi;
+    final choisi = _carnet.styles[m.cle];
+    if (choisi != null && choisi.isNotEmpty) return choisi;
+    final evident = _evidents[m] ??= styleEvident(m) ?? '';
+    if (evident.isNotEmpty) return evident;
+    final artiste = _carnet.styles[cleArtiste(m.artiste)];
+    return styleDuGenre(m.genre) ?? (artiste == null || artiste.isEmpty ? styleDuTitre(m) : artiste);
   }
 
   /// Une playlist par style, la plus fournie en premier. Le dernier groupe, au nom vide,

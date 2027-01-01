@@ -239,32 +239,87 @@ class InfosEnLigne extends ChangeNotifier {
 
   /// Le style des morceaux qui n'en ont pas dans leur fichier : celui de leur artiste.
   Future<void> _chercherStyles() async {
+    await _reprendreStyles();
     for (final MapEntry(key: cle, value: m) in _artistesSansStyle.entries) {
       if (_reglages.enLigne != true) return;
-      final nom = nettoyerArtiste(m.artiste);
-      // « Zoé Lune & Max » n'existe pas toujours en tant que groupe.
-      final premier = nom.split(RegExp(r'\s*[,;/&]\s*')).first;
-      String? style;
-      for (final n in {nom, if (premier.isNotEmpty) premier}) {
-        style ??= lireStyleMusicBrainz(
-          await _insister(Uri.https('musicbrainz.org', '/ws/2/artist', {
-            'query': 'artist:"${simplifier(n)}" OR alias:"${simplifier(n)}"',
-            'fmt': 'json',
-            'limit': '5',
-          })),
-          n,
-        );
-      }
-      if (style == null) {
-        try {
-          style = lireStyleAudioDb(await _ficheAudioDb((titre: m.titre, artiste: nom)));
-        } on HorsLigne {
-          // Source d'appoint : on fait sans.
-        }
-      }
+      final style = await trouverStyle(m);
       debugPrint('Style : ${style ?? 'inconnu'} (${m.artiste})');
       await _carnet.noterStyle([cle], style ?? '');
     }
+  }
+
+  /// La recherche a progressé : on redonne leur chance aux artistes restés sans style.
+  Future<void> _reprendreStyles() async {
+    const version = 2;
+    if (_carnet.lireEtat('versionStyles') == version) return;
+    await _carnet.noterStyle([
+      for (final MapEntry(:key, :value) in _carnet.styles.entries)
+        if (value.isEmpty) key,
+    ], null);
+    await _carnet.ecrireEtat('versionStyles', version);
+  }
+
+  /// MusicBrainz d'abord, puis Wikidata, qui connaît mieux la chanson et le rap français,
+  /// puis TheAudioDB.
+  @visibleForTesting
+  Future<String?> trouverStyle(Morceau m) async {
+    final artistes = artistesSepares(m.artiste);
+    final noms = [for (final a in artistes) '"${simplifier(a)}"'].join(' OR ');
+    final musicBrainz = lireStyleMusicBrainz(
+      await _insister(Uri.https('musicbrainz.org', '/ws/2/artist', {
+        'query': 'artist:($noms) OR alias:($noms)',
+        'fmt': 'json',
+        'limit': '50',
+      })),
+      artistes,
+    );
+    if (musicBrainz != null) return musicBrainz;
+    for (final a in artistes.take(4)) {
+      final style = await _styleWikidata(a);
+      if (style != null) return style;
+    }
+    try {
+      return lireStyleAudioDb(await _ficheAudioDb((titre: m.titre, artiste: nettoyerArtiste(m.artiste))));
+    } on HorsLigne {
+      // Source d'appoint : on fait sans.
+      return null;
+    }
+  }
+
+  Future<String?> _styleWikidata(String artiste) async {
+    Future<Object?> demander(Map<String, String> question) =>
+        _web.json(Uri.https('www.wikidata.org', '/w/api.php', {...question, 'format': 'json'}));
+    final fiches = lireFichesWikidata(
+      await demander({
+        'action': 'wbsearchentities',
+        'search': artiste,
+        'language': 'fr',
+        'uselang': 'fr',
+        'type': 'item',
+        'limit': '10',
+      }),
+      artiste,
+    );
+    if (fiches.isEmpty) return null;
+    final trouve = lireArtisteWikidata(
+      await demander({
+        'action': 'wbgetentities',
+        'ids': fiches.join('|'),
+        'props': 'claims|descriptions',
+        'languages': 'fr|en',
+      }),
+      fiches,
+    );
+    if (trouve == null) return null;
+    final noms = trouve.genres.isEmpty
+        ? null
+        : await demander({
+            'action': 'wbgetentities',
+            'ids': trouve.genres.take(10).join('|'),
+            'props': 'labels',
+            'languages': 'en|fr',
+          });
+    return styleWikidata(noms, trouve.description);
   }
 
   /// Les versions précédentes abandonnaient trop tôt : on remet tous les morceaux

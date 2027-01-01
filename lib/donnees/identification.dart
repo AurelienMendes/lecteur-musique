@@ -181,6 +181,13 @@ String nettoyerArtiste(String brut) => _sansInvites(brut)
     .replaceFirst(RegExp(r'\s*(vevo|official( channel)?|officiel(le)?)$', caseSensitive: false), '')
     .trim();
 
+/// Quand aucune base ne connaît le morceau, son nom contient souvent déjà tout :
+/// « Titre - Artiste » ou l'inverse. À l'utilisateur de dire lequel.
+List<Candidat> lecturesDuNom(String titre) => [
+      for (final h in hypotheses(titre, null))
+        if (h.artiste case final a?) Candidat(titre: h.titre, artiste: a),
+    ].take(4).toList();
+
 /// Les lectures possibles d'un titre, de la plus à la moins probable.
 List<Hypothese> hypotheses(String titreBrut, String? artisteBrut) {
   final artiste = artisteBrut == null || artisteBrut.trim().isEmpty ? null : nettoyerArtiste(artisteBrut);

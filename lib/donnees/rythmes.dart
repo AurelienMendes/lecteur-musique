@@ -19,13 +19,39 @@ class Rythmes {
   /// À augmenter quand le calcul change : les anciennes mesures sont refaites.
   static const _version = 1;
 
+  /// Morceaux dont le tempo reste à mesurer.
+  final restants = ValueNotifier<int>(0);
+  bool _avance = false;
+  List<Morceau> _aMesurer = const [];
+
   /// null : morceau illisible, trop court ou trop long.
-  Future<Rythme?> de(Morceau m) {
+  Future<Rythme?> de(Morceau m) => _lancer(m, urgent: true);
+
+  Future<Rythme?> _lancer(Morceau m, {required bool urgent}) {
     if (_memoire.length > 50) _memoire.clear();
-    return _memoire.putIfAbsent(m.cle, () => _mesurer(m));
+    return _memoire.putIfAbsent(m.cle, () => _mesurer(m, urgent: urgent));
   }
 
-  Future<Rythme?> _mesurer(Morceau m) async {
+  /// Mesure tout à l'avance, sans se presser : une transition ne doit pas attendre.
+  Future<void> prendreDeLAvance(List<Morceau> morceaux) async {
+    _aMesurer = morceaux;
+    if (_avance) return;
+    _avance = true;
+    try {
+      final faits = await _carnet.rythmesMesures(_version);
+      while (true) {
+        final reste = _aMesurer.where((m) => !faits.contains(m.cle)).toList();
+        restants.value = reste.length;
+        if (reste.isEmpty) return;
+        await _lancer(reste.first, urgent: false);
+        faits.add(reste.first.cle);
+      }
+    } finally {
+      _avance = false;
+    }
+  }
+
+  Future<Rythme?> _mesurer(Morceau m, {required bool urgent}) async {
     try {
       final garde = await _carnet.lireRythme(m.cle);
       if (garde is Map && garde['version'] == _version) {
@@ -33,7 +59,7 @@ class Rythmes {
         return r is Map ? Rythme.depuis(r.cast()) : null;
       }
       // Un mix d'une heure prendrait trop de temps à décoder.
-      final brut = m.duree > const Duration(minutes: 15) ? null : await _android.rythme(m.id);
+      final brut = m.duree > const Duration(minutes: 15) ? null : await _android.rythme(m.id, urgent: urgent);
       final r = brut == null ? null : await _calculer(brut);
       await _carnet.noterRythme(m.cle, {'version': _version, 'rythme': r?.enJson()});
       debugPrint(r == null

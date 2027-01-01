@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../donnees/reglages.dart';
+import '../modeles.dart';
 import 'services.dart';
 
 /// Égaliseur, effets, vitesse et passage d'un morceau au suivant.
@@ -9,7 +10,7 @@ class PageSon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final r = Services.de(context).reglages;
+    final Services(reglages: r, :lecteur) = Services.de(context);
     final titre = Theme.of(context).textTheme.titleLarge;
     return Scaffold(
       appBar: AppBar(title: const Text('Son')),
@@ -127,6 +128,23 @@ class PageSon extends StatelessWidget {
               divisions: 10,
               texte: '${r.fondu} s',
               onChange: (v) => r.changer(() => r.fondu = 2 + (v * 10).round()),
+            ),
+          if (r.transition != Transition.aucune)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([lecteur.prochainPassage, lecteur.tempsAMesurer]),
+                builder: (context, _) {
+                  final n = lecteur.tempsAMesurer.value;
+                  return Text(
+                    [
+                      ?lecteur.prochainPassage.value,
+                      if (n > 0 && r.transition == Transition.tempo) 'Tempo à mesurer : ${compter(n, 'titre')}',
+                    ].join('\n'),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  );
+                },
+              ),
             ),
         ]),
       ),

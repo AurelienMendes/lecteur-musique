@@ -60,8 +60,8 @@ List<double> convertirBandes(List<double> gains, int nombre) {
 enum Transition {
   aucune('Directe', 'Le morceau suivant commence quand le précédent est fini.'),
   fondu('Fondu', 'Les deux morceaux se croisent : l’un baisse pendant que l’autre monte.'),
-  tempo('Au tempo', 'Dans une playlist, le morceau suivant démarre au tempo du précédent, temps sur temps, '
-      'puis revient au sien. Fondu simple ailleurs, ou si les deux tempos sont trop éloignés.');
+  tempo('Au tempo', 'Dans une playlist, la fin d’un morceau et le début du suivant jouent ensemble, au même tempo. '
+      'Le suivant revient ensuite à son tempo d’origine.');
 
   const Transition(this.nom, this.detail);
   final String nom;

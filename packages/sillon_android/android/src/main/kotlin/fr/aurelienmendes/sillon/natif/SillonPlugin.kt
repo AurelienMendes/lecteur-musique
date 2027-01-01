@@ -42,6 +42,7 @@ class SillonPlugin :
 
     // À part et un à la fois : décoder un morceau ne doit pas retarder les pochettes.
     private val analyste = Executors.newSingleThreadExecutor { Thread(it).apply { priority = Thread.MIN_PRIORITY } }
+    private val presse = Executors.newSingleThreadExecutor()
 
     private var liaison: ActivityPluginBinding? = null
     private val ecran: Activity? get() = liaison?.activity
@@ -61,6 +62,7 @@ class SillonPlugin :
         canal.setMethodCallHandler(null)
         executeur.shutdown()
         analyste.shutdownNow()
+        presse.shutdownNow()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -105,7 +107,7 @@ class SillonPlugin :
                 Effets.liberer(appel.argument<Int>("session")!!)
                 resultat.success(null)
             }
-            "rythme" -> enFond(resultat, analyste) { Rythme.lire(contexte, mediatheque.adresse(id(appel))) }
+            "rythme" -> enFond(resultat, if (appel.argument<Boolean>("urgent") == true) presse else analyste) { Rythme.lire(contexte, mediatheque.adresse(id(appel))) }
             "widget" -> enFond(resultat) {
                 WidgetLecture.actualiser(
                     contexte,

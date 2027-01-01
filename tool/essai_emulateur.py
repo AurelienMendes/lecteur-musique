@@ -28,6 +28,10 @@ MORCEAUX = [
     ("Download", "John Noseda - Climax [Moustache Records].mp3", None, None, None, None, 344, None, None),
     ("Download", "Alley Oop (From the Movie GOAT).mp3", "Alley Oop (From the Movie GOAT)", "Chris Patrick", None, None, 184, None, None),
     ("Download", "Pochy Familia Y Su Coco Band - Ya Se Me Olvido Tu Nombre (1995) [OficialMusicRD].mp3", None, None, None, None, 218, None, None),
+    ("Download", "Descarga '73 - Daniel Diaz y Jafet Murguia.mp3", None, None, None, None, 435, None, None),
+    ("Download", "valery.mp3", "Aimons-nous vivants", "François Valéry", "Aimons-nous vivants", None, 120, None, None),
+    ("Download", "organisee.mp3", "Bande organisée", "SCH, Kofs, Jul, Naps, Soso Maness, Elams, Solda & Houari", "13 Organisé", None, 130, None, None),
+    ("Download", "delivree.mp3", "Libérée, délivrée", "Anaïs Delva", "La Reine des neiges", None, 125, None, None),
     ("Download", "zebre.ogg", "Zèbre", "Oscar Lune", "Savane", 1, 150, None, None),
 ]
 
@@ -152,7 +156,7 @@ def fabriquer():
             if v:
                 cmd += ["-metadata", f"{k}={v}"]
         subprocess.run([*cmd, str(f)], check=True)
-        shell(f"mkdir -p '/sdcard/{dossier}'")
+        shell(f'mkdir -p "/sdcard/{dossier}"')
         print(adb("push", str(f), f"/sdcard/{dossier}/{fichier}").strip().splitlines()[-1])
     shell("content call --uri content://media --method scan_volume --arg external_primary")
     time.sleep(3)
@@ -239,11 +243,13 @@ capture("07b-infos-en-ligne")
 print(shell("logcat -d -s flutter | grep 'Web :' | tail -12"))
 for _ in range(50):
     styles = shell("logcat -d -s flutter | grep 'Style :'")
-    if "Daft Punk" in styles and "Aiglons" in styles:
+    if all(a in styles for a in ("Daft Punk", "Aiglons", "Valéry", "Kofs")):
         break
     time.sleep(5)
 print(styles)
 verifier(re.search(r"Style : (?!inconnu)[^(]*\(Daft Punk", styles), "le style d'un artiste est trouvé en ligne")
+verifier("Style : Chanson française (François Valéry" in styles, "François Valéry est rangé en chanson française")
+verifier("Style : Rap (SCH" in styles, "un titre collectif est rangé en rap")
 shell("cmd connectivity airplane-mode enable")
 tache = re.search(rf"taskId=(\d+)[^\n]*{re.escape(PAQUET)}", shell("am stack list"))
 verifier(tache, "tâche de l'appli trouvée")
@@ -429,6 +435,14 @@ for _ in range(3):
     shell("input swipe 500 1800 500 500 200")
     time.sleep(1)
 toucher("Au tempo")
+duree = trouver("Durée du passage")
+shell("input swipe 500 1800 500 500 200")
+time.sleep(1)
+duree = trouver("Durée du passage : 8 s", 5) or duree
+if duree:
+    shell(f"input tap 1030 {duree[1]}")
+time.sleep(1)
+verifier(trouver("12 s", 5), "durée du passage réglée à 12 secondes")
 capture("15-transition")
 shell("input keyevent BACK")
 time.sleep(1)
@@ -436,9 +450,10 @@ shell("input keyevent BACK")
 time.sleep(1)
 toucher("Playlists")
 for _ in range(2):
-    shell("input swipe 500 1500 500 500 200")
+    shell("input swipe 500 1300 500 700 400")
     time.sleep(1)
 capture("16-styles")
+verifier(trouver("Enfants", 5), "la chanson de dessin animé est dans Enfants")
 toucher("Zouk et kompa")
 time.sleep(1)
 capture("17-un-style")
@@ -464,10 +479,47 @@ if m:
 m = re.search(r"calée à (-?\d+) ms", trace)
 verifier(m and abs(int(m[1])) <= 25, "les deux morceaux battent ensemble, appli en arrière-plan")
 verifier("retrouvé" in trace, "le second morceau revient à son tempo")
+m = re.search(r"jouent ensemble pendant ([\d.]+) s", trace)
+verifier(m and abs(float(m[1]) - 12) < .3, "les deux morceaux jouent ensemble pendant 12 secondes")
 verifier(joue() and "Cadence 106" in titre(), "le morceau suivant joue et s'affiche")
 shell(f"am start -W -n {PAQUET}/.MainActivity")
 time.sleep(3)
 capture("18-apres-transition")
+
+# On avance à la main jusque dans les dernières secondes, comme pour essayer le réglage.
+adb("logcat", "-c")
+toucher("Lire")
+debut = time.time()
+mini = trouver("Morceau suivant")
+shell(f"input tap 300 {mini[1]}")
+time.sleep(2)
+avance = trouver("Avancer de 10 secondes")
+# La musique de Cadence 100 finit à 48 s : on vise 41 s.
+time.sleep(max(0, 21 - (time.time() - debut)))
+n = 2 if time.time() - debut < 23 else 1
+for _ in range(n):
+    shell(f"input tap {avance[0]} {avance[1]}")
+time.sleep(12)
+trace = journal("Transition :")
+print(trace)
+verifier("en retard" in trace and "jouent ensemble" in trace, "la transition a lieu même en sautant à la fin")
+verifier("Cadence 106" in titre(), "le morceau suivant a pris le relais")
+shell("input keyevent BACK")
+time.sleep(1)
+
+# Ajouter à la main dans une playlist de style.
+toucher("Ajouter des titres")
+shell("input tap 500 400")
+shell("input text Ecume")
+time.sleep(1)
+shell("input keyevent BACK")
+time.sleep(1)
+toucher("Les Embruns")
+capture("19-ajout-au-style")
+toucher("Ajouter")
+time.sleep(1)
+verifier(trouver("Options pour Écume", 5), "un titre ajouté à la main dans une playlist de style")
+capture("20-style-complete")
 
 if PAQUET in shell("logcat -d -b crash"):
     echec("Plantage pendant l'essai")

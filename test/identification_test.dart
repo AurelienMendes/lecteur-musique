@@ -199,4 +199,13 @@ void main() {
     expect(l[1].album, 'Matin clair');
     expect(l[2].album, 'Saisons');
   });
+
+  test('inconnu partout : le nom du fichier propose titre et artiste, dans les deux sens', () {
+    final l = lecturesDuNom("Descarga '73 - Daniel Diaz y Jafet Murguia");
+    expect([for (final c in l) (c.titre, c.artiste)], [
+      ('Daniel Diaz y Jafet Murguia', "Descarga '73"),
+      ("Descarga '73", 'Daniel Diaz y Jafet Murguia'),
+    ]);
+    expect(lecturesDuNom('Sans séparateur'), isEmpty);
+  });
 }

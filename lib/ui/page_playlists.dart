@@ -136,7 +136,24 @@ class _PageStyle extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Services.de(context);
     return Scaffold(
-      appBar: AppBar(title: Text(nom.isEmpty ? 'Sans style' : nom)),
+      appBar: AppBar(
+        title: Text(nom.isEmpty ? 'Sans style' : nom),
+        actions: [
+          if (nom.isNotEmpty)
+            IconButton(
+              tooltip: 'Ajouter des titres',
+              onPressed: () async {
+                final deja = {
+                  for (final m in s.bibliotheque.morceaux)
+                    if (s.bibliotheque.styleDe(m) == nom) m.cle,
+                };
+                final choix = await choisirMorceaux(context, nom, deja);
+                if (choix != null) await s.carnet.noterStyle([for (final m in choix) m.cle], nom);
+              },
+              icon: const Icon(Icons.add),
+            ),
+        ],
+      ),
       body: ListenableBuilder(
         listenable: Listenable.merge([s.carnet, s.bibliotheque]),
         builder: (context, _) {
@@ -216,6 +233,14 @@ class _PagePlaylistState extends State<PagePlaylist> {
             actions: _range
                 ? [TextButton(onPressed: () => setState(() => _range = false), child: const Text('Terminé'))]
                 : [
+                    IconButton(
+                      tooltip: 'Ajouter des titres',
+                      onPressed: () async {
+                        final choix = await choisirMorceaux(context, pl.nom, pl.cles.toSet());
+                        if (choix != null) await s.carnet.ajouterAPlaylist(pl, choix);
+                      },
+                      icon: const Icon(Icons.add),
+                    ),
                     PopupMenuButton<VoidCallback>(
                       tooltip: 'Options de la playlist',
                       onSelected: (action) => action(),

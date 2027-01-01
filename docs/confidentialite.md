@@ -8,7 +8,7 @@ Sillon n'a ni compte, ni publicité, ni outil de mesure d'audience.
 l'application. Ils disparaissent avec elle, sauf si vous enregistrez une sauvegarde.
 
 **En ligne, seulement si vous l'activez.** Pour compléter vos morceaux, Sillon envoie leur titre,
-leur artiste et leur durée à MusicBrainz, TheAudioDB et LRCLIB, y cherche aussi le style de chaque artiste, puis télécharge
+leur artiste et leur durée à MusicBrainz, TheAudioDB et LRCLIB, cherche le style de chaque artiste chez MusicBrainz, Wikidata et TheAudioDB, puis télécharge
 les pochettes du Cover Art Archive ou de TheAudioDB. Comme pour tout site, ces services voient votre adresse IP. Vos fichiers audio et votre
 historique ne sont jamais envoyés. Ce réglage se coupe à tout moment.
 

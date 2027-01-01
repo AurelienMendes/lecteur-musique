@@ -36,6 +36,9 @@ class _PageInfosState extends State<PageInfos> {
   String? _message;
   List<Candidat> _candidats = const [];
 
+  /// Lectures possibles du nom du fichier, quand les bases ne savent pas.
+  List<Candidat> _lectures = const [];
+
   static String _nombre(int n) => n == 0 ? '' : '$n';
 
   @override
@@ -53,6 +56,7 @@ class _PageInfosState extends State<PageInfos> {
       _cherche = true;
       _message = null;
       _candidats = const [];
+      _lectures = const [];
     });
     try {
       // Les champs peuvent être mal remplis : la recherche s'en accommode.
@@ -61,11 +65,12 @@ class _PageInfosState extends State<PageInfos> {
       if (!mounted) return;
       setState(() {
         _candidats = trouves;
+        if (!notes.any((n) => n.sur)) _lectures = lecturesDuNom(_titre.text);
         if (trouves.isEmpty && !complet) {
           _message = 'MusicBrainz est saturé et les autres sources ne connaissent pas ce morceau. '
               'Relancez dans une minute.';
         } else if (trouves.isEmpty) {
-          _message = "Aucune réponse. Corrigez le titre ou l'artiste, puis relancez.";
+          _message = 'Inconnu des bases en ligne. C’est fréquent pour un titre récent ou autoproduit.';
         } else if (!complet) {
           _message = 'MusicBrainz est saturé : il manque peut-être des réponses. Relancez pour en avoir plus.';
         }
@@ -85,6 +90,7 @@ class _PageInfosState extends State<PageInfos> {
       _annee.text = _nombre(c.annee ?? 0);
       _piste.text = _nombre(c.piste ?? 0);
       _candidats = const [];
+      _lectures = const [];
       _message = 'Recherche de la pochette…';
     });
     String? image;
@@ -214,6 +220,18 @@ class _PageInfosState extends State<PageInfos> {
                 if (c.album != null) c.annee == null ? c.album! : '${c.album} (${c.annee})',
               ].join('\n')),
               trailing: c.duree == null ? null : Text(formatDuree(c.duree!), style: theme.textTheme.bodyMedium),
+              onTap: () => _choisir(c),
+            ),
+          const Divider(),
+        ],
+        if (_lectures.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('D’après le nom du fichier', style: theme.textTheme.titleLarge),
+          for (final c in _lectures)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('Titre : ${c.titre}'),
+              subtitle: Text('Artiste : ${c.artiste}'),
               onTap: () => _choisir(c),
             ),
           const Divider(),

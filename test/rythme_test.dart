@@ -99,14 +99,16 @@ void main() {
     expect(t.depart + t.duree * t.vitesseSortant, greaterThan(200 - 2.5));
   });
 
-  test('grand écart partagé, double tempo reconnu, trop loin refusé', () {
+  test('grand écart partagé, double tempo reconnu', () {
     final partage = caler(fiche(100), fiche(115), 200, 8)!;
-    expect(partage.vitesseEntrant, closeTo(exp(-.08), 1e-9));
+    expect(partage.vitesseEntrant, closeTo(exp(-.08 - (log(1.15) - .08) / 2), 1e-9));
     expect(100 * partage.vitesseSortant, closeTo(115 * partage.vitesseEntrant, 1e-9));
     final double_ = caler(fiche(75), fiche(150), 200, 8)!;
     expect((double_.vitesseSortant, double_.vitesseEntrant), (1, 1));
-    expect(caler(fiche(100), fiche(130), 200, 8), isNull);
-    const flou = Rythme(debutSon: 0, finSon: 200, entree: Pulsation(100, 0, .1), sortie: Pulsation(100, 0, .1));
+    final loin = caler(fiche(100), fiche(130), 200, 12)!;
+    expect(100 * loin.vitesseSortant, closeTo(130 * loin.vitesseEntrant, 1e-9));
+    expect((log(loin.vitesseSortant).abs(), log(loin.vitesseEntrant).abs()), (lessThan(.1), lessThan(.18)));
+    const flou = Rythme(debutSon: 0, finSon: 200, entree: Pulsation(100, 0, .05), sortie: Pulsation(100, 0, .05));
     expect(caler(flou, fiche(100), 200, 8), isNull);
   });
 
@@ -115,6 +117,31 @@ void main() {
     expect((t.depart, t.entree, t.duree), (182, .3, 8));
     expect(croiser(null, null, 200, 200, 8)!.depart, 192);
     expect(croiser(null, null, 3, 200, 8), isNull);
+  });
+
+  test('12 secondes réglées : 12 secondes ensemble, les deux bien audibles', () {
+    final t = caler(fiche(100), fiche(106), 200, 12)!;
+    expect(t.duree, closeTo(12, .01));
+    for (var s = 2.0; s <= 10; s += 1) {
+      final (a, b) = t.volumes(s);
+      expect(a, closeTo(.8, .01));
+      expect(b, closeTo(.8, .01));
+    }
+    expect(t.volumes(0), (1, 0));
+    expect(t.volumes(12).$1, closeTo(0, 1e-6));
+    expect(t.volumes(12).$2, closeTo(1, 1e-6));
+  });
+
+  test('avancer au-delà du départ : le passage est plus court, toujours calé', () {
+    final t = caler(fiche(100), fiche(106), 200, 12)!;
+    final tard = t.apres(t.depart + 5)!;
+    expect((tard.depart - t.depart) / 2.4, closeTo(3, 1e-9));
+    expect(tard.entree, t.entree);
+    expect(tard.depart + tard.duree, closeTo(t.depart + t.duree, 1e-9));
+    expect(t.apres(t.depart + 11.5), isNull);
+    expect(t.apres(t.depart - 3), same(t));
+    final simple = croiser(null, null, 200, 200, 12, superpose: true)!.apres(195)!;
+    expect((simple.depart, simple.duree), (195, 5));
   });
 
   test('une mesure gardée se relit à l’identique', () {

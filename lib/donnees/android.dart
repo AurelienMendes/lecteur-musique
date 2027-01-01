@@ -42,7 +42,9 @@ class Android {
   Future<void> libererEffets(int session) => _canal.invokeMethod<void>('libererEffets', {'session': session});
 
   /// Mesures du son d'un morceau, pour en trouver le tempo ; null s'il est illisible.
-  Future<Map<String, Object?>?> rythme(int id) => _canal.invokeMapMethod<String, Object?>('rythme', {'id': id});
+  /// [urgent] : passe devant les mesures faites d'avance.
+  Future<Map<String, Object?>?> rythme(int id, {required bool urgent}) =>
+      _canal.invokeMapMethod<String, Object?>('rythme', {'id': id, 'urgent': urgent});
 
   Future<void> widget({String? titre, String? artiste, required bool joue, Uint8List? pochette}) =>
       _canal.invokeMethod<void>('widget', {

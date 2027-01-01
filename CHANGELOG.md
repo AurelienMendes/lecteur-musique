@@ -2,6 +2,18 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.8.0
+
+- Transition « Au tempo » : la fin d'un morceau et le début du suivant jouent vraiment ensemble, au
+  même tempo, pendant toute la durée réglée. Le tempo est aligné même quand il est très différent.
+- Corrigé : en avançant jusqu'aux dernières secondes, ou si le tempo n'était pas encore mesuré, le
+  passage était direct quel que soit le réglage.
+- Les tempos sont mesurés d'avance. Réglages > Son annonce le prochain passage.
+- Styles : nouvelle source, Wikidata, et chaque artiste d'un titre collectif est cherché.
+- Nouveau style « Enfants » : dessins animés et comptines y vont d'office.
+- On ajoute des titres à une playlist, même automatique, depuis la playlist ou depuis le morceau.
+- Un titre inconnu des bases en ligne se remplit en une touche à partir du nom du fichier.
+
 ## 0.7.0
 
 - Vrai fondu enchaîné : les deux morceaux se croisent. Avant, le son baissait puis remontait.

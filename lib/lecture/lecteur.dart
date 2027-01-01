@@ -146,6 +146,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   Future<void> preparer() => _preparation ??= () async {
         await _bibliotheque.actualiser();
         if (_bibliotheque.etat == EtatBibliotheque.prete) await restaurer();
+        _mesurerDAvance();
       }();
 
   // Effets et réglages
@@ -158,6 +159,18 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       if (_audio.speed != _reglages.vitesse) _audio.setSpeed(_reglages.vitesse);
     }
     _appliquerEffets();
+    _mesurerDAvance();
+  }
+
+  ValueNotifier<int> get tempsAMesurer => _rythmes.restants;
+
+  List<Morceau>? _mesures;
+
+  void _mesurerDAvance() {
+    final tous = _bibliotheque.morceaux;
+    if (_reglages.transition != Transition.tempo || tous.isEmpty || identical(tous, _mesures)) return;
+    _mesures = tous;
+    unawaited(_rythmes.prendreDeLAvance(tous));
   }
 
   Future<void> _appliquerEffets() async {
@@ -187,6 +200,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     }
     final m = courant.value?.contenu;
     if (m != null) _annoncer(m);
+    _mesurerDAvance();
   }
 
   Morceau? _surWidget;
@@ -411,7 +425,11 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   (Transition, int, double)? _croisement;
 
   /// Le morceau en cours, celui qui le suivra, et comment passer de l'un à l'autre.
-  ({Entree de, Entree vers, Enchainement? comment})? _plan;
+  /// Provisoire tant que les deux morceaux ne sont pas mesurés.
+  ({Entree de, Entree vers, Enchainement? comment, bool sur})? _plan;
+
+  /// Ce qui est prévu pour le prochain passage, en clair.
+  final prochainPassage = ValueNotifier<String?>(null);
   bool _planEnCours = false;
   bool _renfortPret = false;
   Timer? _declencheur;
@@ -448,25 +466,51 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     // Le temps de laisser passer quelqu'un qui cherche son morceau.
     if (position < const Duration(seconds: 3)) return;
     if (_plan == null) {
-      if (!_planEnCours) _prevoir(ici, suivant);
-      return;
+      // Sans attendre les mesures : on a pu sauter directement à la fin du morceau.
+      final provisoire = _sansMesure(suivant);
+      _plan = (de: ici, vers: suivant, comment: provisoire, sur: false);
+      prochainPassage.value = 'Prochain passage : mesure du tempo en cours';
     }
-    final plan = _plan!.comment;
+    if (!_plan!.sur && !_planEnCours) _prevoir(ici, suivant);
+    var plan = _plan!.comment;
     if (plan == null) return;
+    if (!_renfortPret && _declencheur == null) {
+      // On a avancé au-delà du départ : le passage commence plus loin, et dure moins. Il
+      // faut environ une seconde pour charger le morceau suivant.
+      final ajuste = plan.apres(_secondes(position) + (_secondes(position) > plan.depart - 1 ? 1.2 * _reglages.vitesse : 0));
+      if (ajuste == null) return;
+      if (ajuste != plan) {
+        // Tant qu'il reste une chance d'être calé, on laisse la mesure finir.
+        if (!_plan!.sur && plan.duree - (_secondes(position) - plan.depart) > 5) return;
+        debugPrint('Transition : commencée en retard, pendant ${ajuste.duree.toStringAsFixed(1)} s');
+        _plan = (de: ici, vers: suivant, comment: ajuste, sur: _plan!.sur);
+        plan = ajuste;
+      }
+    }
     final vitesse = _reglages.vitesse;
     final reste = (plan.depart - _secondes(position)) / vitesse;
-    // Trop tard (on a avancé à la main) : enchaînement simple.
-    if (reste < -.5) return;
-    if (reste < 12 && !_renfortPret) _charger(plan, suivant);
-    if (reste < 6 && plan.vitesseSortant != 1) {
-      final v = vitesse * (1 + (plan.vitesseSortant - 1) * (1 - reste / 6).clamp(0, 1));
+    if (reste < (_plan!.sur ? 12 : 3) && !_renfortPret) _charger(plan, suivant);
+    if (reste < 10 && plan.vitesseSortant != 1) {
+      final v = vitesse * (1 + (plan.vitesseSortant - 1) * (1 - reste / 10).clamp(0, 1));
       if ((v - _audio.speed).abs() > .008 || reste < .8 && v != _audio.speed) _audio.setSpeed(v);
     }
     if (reste < 1.5 && _declencheur == null && _renfortPret) {
       final delai = (plan.depart - _secondes(_audio.position)) / _audio.speed - _reaction;
-      _declencheur = Timer(_duree(max(0, delai)), () => _enchainer(plan, suivant));
+      final choisi = plan;
+      _declencheur = Timer(_duree(max(0, delai)), () => _enchainer(choisi, suivant));
     }
   }
+
+  Enchainement? _sansMesure(Entree vers, [Rythme? a, Rythme? b]) => croiser(
+        a,
+        b,
+        _secondes(duree),
+        _secondes(vers.contenu.duree),
+        _reglages.fondu,
+        superpose: _auTempo,
+      );
+
+  bool get _auTempo => _reglages.transition == Transition.tempo && _dePlaylist;
 
   Future<void> _prevoir(Entree de, Entree vers) async {
     _planEnCours = true;
@@ -474,14 +518,19 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     try {
       final a = await _rythmes.de(de.contenu);
       final b = await _rythmes.de(vers.contenu);
-      if (tour != _tour || courant.value != de) return;
-      final dureeA = _secondes(duree);
-      final secondes = _reglages.fondu;
-      final cale = _reglages.transition == Transition.tempo && _dePlaylist && a != null && b != null
-          ? caler(a, b, dureeA, secondes)
-          : null;
-      final comment = cale ?? croiser(a, b, dureeA, _secondes(vers.contenu.duree), secondes);
-      _plan = (de: de, vers: vers, comment: comment);
+      // Le passage a pu commencer sans attendre la mesure.
+      if (tour != _tour || courant.value != de || _plan == null || _renfortPret) return;
+      final cale = _auTempo && a != null && b != null ? caler(a, b, _secondes(duree), _reglages.fondu) : null;
+      final comment = cale ?? _sansMesure(vers, a, b);
+      _plan = (de: de, vers: vers, comment: comment, sur: true);
+      prochainPassage.value = switch (comment) {
+        null => 'Prochain passage : direct, morceau trop court',
+        Enchainement(cale: true) => 'Prochain passage : au même tempo pendant ${comment.duree.round()} s '
+            '(${a!.sortie.bpm.round()} et ${b!.entree.bpm.round()} BPM)',
+        _ when _reglages.transition != Transition.tempo => 'Prochain passage : fondu de ${comment.duree.round()} s',
+        _ when !_dePlaylist => 'Prochain passage : fondu simple, la lecture ne vient pas d’une playlist',
+        _ => 'Prochain passage : superposés ${comment.duree.round()} s sans calage, rythme pas assez net',
+      };
       debugPrint(comment == null
           ? 'Transition : directe'
           : 'Transition : ${comment.cale ? 'au tempo' : 'fondu'}, à ${comment.depart.toStringAsFixed(3)} s '
@@ -515,7 +564,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     } on Object catch (e) {
       debugPrint('Transition impossible : $e');
       // L'enchaînement normal prendra le relais.
-      if (tour == _tour) _plan = (de: courant.value!, vers: suivant, comment: null);
+      if (tour == _tour) _plan = (de: courant.value!, vers: suivant, comment: null, sur: true);
     }
   }
 
@@ -525,6 +574,8 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     if (entrant == null || !_audio.playing || _plan?.vers != suivant || _suivantAuto != suivant) return _oublierPlan();
     if (entrant.processingState != ProcessingState.ready) return _oublierPlan();
     final sortant = _audio;
+    prochainPassage.value = null;
+    debugPrint('Transition : les deux morceaux jouent ensemble pendant ${plan.duree.toStringAsFixed(1)} s');
     _declencheur = null;
     _plan = null;
     _renfortPret = false;
@@ -538,11 +589,11 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     final tour = _tour;
     final chrono = Stopwatch()..start();
     _melange = Timer.periodic(const Duration(milliseconds: 50), (_) {
-      final x = (_secondes(chrono.elapsed) / plan.duree).clamp(0.0, 1.0);
-      // Puissance constante : pas de creux au milieu.
-      entrant.setVolume(sin(x * pi / 2));
-      sortant.setVolume(cos(x * pi / 2));
-      if (x == 1) _conclure(plan);
+      final temps = _secondes(chrono.elapsed);
+      final (baisse, monte) = plan.volumes(temps);
+      entrant.setVolume(monte);
+      sortant.setVolume(baisse);
+      if (temps >= plan.duree) _conclure(plan);
     });
     if (plan.cale) unawaited(_aligner(plan, sortant, entrant, tour, chrono));
   }
@@ -596,6 +647,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     final sortant = _sortant;
     _sortant = null;
     if (sortant != null) _liberer(sortant);
+    _audio.setVolume(1);
     final cible = _reglages.vitesse;
     final depart = cible * plan.vitesseEntrant;
     if (!plan.cale) return;
@@ -623,6 +675,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
     if (_plan == null && !_planEnCours && !_renfortPret) return;
     _tour++;
     _plan = null;
+    prochainPassage.value = null;
     _declencheur?.cancel();
     _declencheur = null;
     final renfort = _renfort;

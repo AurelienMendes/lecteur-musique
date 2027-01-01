@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../donnees/styles.dart';
 import '../modeles.dart';
+import 'page_choix.dart';
 import 'page_groupe.dart';
 import 'page_infos.dart';
 import 'pochette.dart';
@@ -78,6 +79,10 @@ Future<void> menuMorceau(BuildContext context, Morceau m, {Playlist? playlist}) 
   );
 }
 
+/// Choisir des morceaux à ajouter dans « [nom] ». [deja] : ceux qui y sont.
+Future<List<Morceau>?> choisirMorceaux(BuildContext context, String nom, Set<String> deja) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PageChoix(nom, deja)));
+
 /// Range des morceaux dans un style. Pour un seul, propose ensuite tout l'artiste.
 Future<void> choisirStyle(BuildContext context, List<Morceau> morceaux) async {
   final Services(:carnet, :bibliotheque) = Services.de(context);
@@ -146,6 +151,7 @@ void ouvrir(BuildContext context, Widget page) =>
 Future<void> choisirPlaylist(BuildContext context, List<Morceau> morceaux) async {
   final carnet = Services.de(context).carnet;
   Playlist? choix;
+  String? style;
   var nouvelle = false;
   await showModalBottomSheet<void>(
     context: context,
@@ -172,10 +178,26 @@ Future<void> choisirPlaylist(BuildContext context, List<Morceau> morceaux) async
                 Navigator.pop(feuille);
               },
             ),
+          const Divider(indent: 16, endIndent: 16),
+          for (final s in styles)
+            ListTile(
+              leading: const Icon(Icons.sell_outlined),
+              title: Text(s),
+              subtitle: const Text('Playlist par style'),
+              onTap: () {
+                style = s;
+                Navigator.pop(feuille);
+              },
+            ),
         ]),
       ),
     ),
   );
+  if (style case final s?) {
+    await carnet.noterStyle([for (final m in morceaux) m.cle], s);
+    if (context.mounted) informer(context, '${compter(morceaux.length, 'titre')} dans « $s »');
+    return;
+  }
   if (nouvelle && context.mounted) {
     final nom = await demanderNom(context, titre: 'Nouvelle playlist', valider: 'Créer');
     if (nom != null) choix = await carnet.creerPlaylist(nom);

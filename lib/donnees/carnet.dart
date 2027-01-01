@@ -350,6 +350,12 @@ class Carnet extends ChangeNotifier {
     return l == null || l.isEmpty ? null : jsonDecode(l.first['mesure']! as String);
   }
 
+  /// Clés des morceaux déjà mesurés avec cette version du calcul.
+  Future<Set<String>> rythmesMesures(int version) async {
+    final l = await _base?.query('rythmes', columns: ['cle'], where: 'mesure LIKE ?', whereArgs: ['{"version":$version,%']);
+    return {for (final x in l ?? const <Map<String, Object?>>[]) x['cle']! as String};
+  }
+
   Future<void> noterRythme(String cle, Object mesure) async {
     await _base?.insert(
       'rythmes',

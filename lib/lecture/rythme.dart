@@ -35,11 +35,11 @@ class Pulsation {
   /// Position d'un premier temps de mesure ; les autres s'en déduisent.
   final double tempsFort;
 
-  /// Régularité, de 0 à 1. Mesuré sur de vrais morceaux : moins de 0,15 sans pulsation
+  /// Régularité, de 0 à 1. Mesuré sur de vrais morceaux : moins de 0,13 sans pulsation
   /// nette (voix, orchestre), plus de 0,25 pour une musique rythmée.
   final double force;
 
-  bool get nette => force >= .2;
+  bool get nette => force >= .15;
 
   List<double> enJson() => [bpm, tempsFort, force];
 }
@@ -54,6 +54,8 @@ class Enchainement {
     this.vitesseEntrant = 1,
     this.rapport = 1,
     this.cale = false,
+    this.superpose = false,
+    this.mesure = 0,
   });
 
   /// Position, en secondes dans le morceau qui finit, où le suivant démarre.
@@ -73,35 +75,79 @@ class Enchainement {
   /// Les temps des deux morceaux tombent ensemble.
   final bool cale;
 
+  /// Les deux morceaux s'entendent pleinement pendant presque tout le passage, au lieu de
+  /// se croiser.
+  final bool superpose;
+
+  /// Durée d'une mesure du sortant, s'il faut rester calé dessus.
+  final double mesure;
+
+  /// Volumes du sortant et de l'entrant, [temps] secondes après le début du passage.
+  (double, double) volumes(double temps) {
+    final x = (temps / duree).clamp(0.0, 1.0);
+    // Puissance constante : pas de creux au milieu.
+    if (!superpose) return (cos(x * pi / 2), sin(x * pi / 2));
+    // À deux, un peu moins fort, pour ne pas saturer.
+    const ensemble = .8;
+    final bord = min(max(1.5, duree * .15), duree / 2);
+    final montee = sin((temps / bord).clamp(0, 1) * pi / 2);
+    final descente = sin(((duree - temps) / bord).clamp(0, 1) * pi / 2);
+    return (
+      descente * (1 - (1 - ensemble) * montee),
+      montee * (1 - (1 - ensemble) * descente),
+    );
+  }
+
+  /// Le même passage commencé plus tard, quand on a avancé à la main au-delà du départ.
+  /// Il finit au même endroit, donc dure moins ; null s'il n'en reste pas assez.
+  Enchainement? apres(double position) {
+    if (position <= depart) return this;
+    final retard = mesure == 0 ? position - depart : ((position - depart) / mesure).ceil() * mesure;
+    final reste = duree - retard / vitesseSortant;
+    if (reste < 1.5) return null;
+    return Enchainement(
+      depart: depart + retard,
+      entree: entree,
+      duree: reste,
+      vitesseSortant: vitesseSortant,
+      vitesseEntrant: vitesseEntrant,
+      rapport: rapport,
+      cale: cale,
+      superpose: superpose,
+      mesure: mesure,
+    );
+  }
+
   /// Où doit être le suivant quand le sortant est à [position].
   double attendu(double position) => entree + (position - depart) * rapport;
 }
 
-/// Au-delà, l'oreille entend que le morceau est ralenti ou accéléré.
-const _ecartEntrant = .08;
-const _ecartSortant = .10;
+/// Jusque-là, l'oreille n'entend guère que le morceau est ralenti ou accéléré.
+const _ecartDiscret = .08;
 
-/// Croisement simple : le suivant monte pendant que le premier baisse.
-Enchainement? croiser(Rythme? a, Rythme? b, double dureeA, double dureeB, int secondes) {
+/// Passage sans calage : le suivant monte pendant que le premier baisse ou, avec
+/// [superpose], les deux jouent ensemble.
+Enchainement? croiser(Rythme? a, Rythme? b, double dureeA, double dureeB, int secondes, {bool superpose = false}) {
   final fin = min(a?.finSon ?? dureeA, dureeA);
   // Un morceau court ne se réduit pas à ses fondus.
   final d = min(secondes.toDouble(), min(fin, dureeB) / 4);
   if (d < 1) return null;
-  return Enchainement(depart: fin - d, entree: b?.debutSon ?? 0, duree: d);
+  return Enchainement(depart: fin - d, entree: b?.debutSon ?? 0, duree: d, superpose: superpose);
 }
 
 /// Croisement calé : les deux morceaux jouent au même tempo et leurs temps tombent
-/// ensemble. Le suivant fait l'essentiel du chemin ; le premier ne bouge que si l'écart
-/// est grand. null : pas de pulsation nette, ou tempos trop éloignés.
+/// ensemble. Un petit écart est comblé par le suivant seul ; au-delà, les deux se partagent
+/// le reste du chemin. null : pas de pulsation nette.
 Enchainement? caler(Rythme a, Rythme b, double dureeA, int secondes) {
   final s = a.sortie, e = b.entree;
   if (!s.nette || !e.nette) return null;
   // 75 et 150 battements par minute battent ensemble.
   final bpmB = [e.bpm / 2, e.bpm, e.bpm * 2]
       .reduce((x, y) => log(x / s.bpm).abs() <= log(y / s.bpm).abs() ? x : y);
-  final vB = exp(log(s.bpm / bpmB).clamp(-_ecartEntrant, _ecartEntrant));
+  final ecart = log(s.bpm / bpmB);
+  final discret = ecart.clamp(-_ecartDiscret, _ecartDiscret);
+  final vB = exp(discret + (ecart - discret) / 2);
   final vA = vB * bpmB / s.bpm;
-  if (log(vA).abs() > _ecartSortant) return null;
 
   final tempsA = 60 / s.bpm, tempsB = 60 / bpmB;
   final battement = tempsA / vA;
@@ -124,6 +170,8 @@ Enchainement? caler(Rythme a, Rythme b, double dureeA, int secondes) {
     vitesseEntrant: vB,
     rapport: tempsB / tempsA,
     cale: true,
+    superpose: true,
+    mesure: 4 * tempsA,
   );
 }
 
