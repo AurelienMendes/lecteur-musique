@@ -124,6 +124,7 @@ class InfosEnLigne extends ChangeNotifier {
         _reportes.add(m.cle);
         return;
       }
+      if (meilleur == null) debugPrint('Recherche : inconnu de toutes les bases (${m.titre})');
       await _carnet.noterInfos(
         m.cle,
         InfosMorceau(origine: meilleur == null ? OrigineInfos.rien : OrigineInfos.aVerifier),

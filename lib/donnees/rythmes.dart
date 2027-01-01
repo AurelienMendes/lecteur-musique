@@ -17,7 +17,7 @@ class Rythmes {
   final _memoire = <String, Future<Rythme?>>{};
 
   /// À augmenter quand le calcul change : les anciennes mesures sont refaites.
-  static const _version = 1;
+  static const _version = 2;
 
   /// Morceaux dont le tempo reste à mesurer.
   final restants = ValueNotifier<int>(0);

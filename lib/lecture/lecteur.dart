@@ -588,8 +588,11 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
 
     final tour = _tour;
     final chrono = Stopwatch()..start();
+    var dernier = 0.0;
     _melange = Timer.periodic(const Duration(milliseconds: 50), (_) {
       final temps = _secondes(chrono.elapsed);
+      if (temps - dernier > 1) debugPrint('Transition : appli bloquée ${(temps - dernier).toStringAsFixed(1)} s');
+      dernier = temps;
       final (baisse, monte) = plan.volumes(temps);
       entrant.setVolume(monte);
       sortant.setVolume(baisse);

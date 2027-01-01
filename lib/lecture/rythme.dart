@@ -200,8 +200,10 @@ Rythme? analyser(double cadence, Float32List attaques, Float32List graves, Float
 const _avance = .026;
 
 Pulsation _pulsation(double cadence, Float32List attaques, Float32List graves, int de, int a, {required bool auDebut}) {
-  final toutes = _preparer(attaques, de, a, cadence);
-  final basses = _preparer(graves, de, a, cadence);
+  final (toutes, relief) = _preparer(attaques, de, a, cadence);
+  final (basses, _) = _preparer(graves, de, a, cadence);
+  // Note tenue, silence : rien ne frappe (la musique la plus douce essayée donne 0,03).
+  if (relief < .01) return Pulsation(120, de / cadence, 0);
   final e = Float64List(toutes.length);
   for (var i = 0; i < e.length; i++) {
     e[i] = toutes[i] + .5 * basses[i];
@@ -241,7 +243,7 @@ Pulsation _pulsation(double cadence, Float32List attaques, Float32List graves, i
 }
 
 /// Garde les pointes qui dépassent la moyenne des environs, à une échelle commune.
-Float64List _preparer(Float32List source, int de, int a, double cadence) {
+(Float64List, double) _preparer(Float32List source, int de, int a, double cadence) {
   final n = a - de;
   final cumul = Float64List(n + 1);
   for (var i = 0; i < n; i++) {
@@ -267,7 +269,7 @@ Float64List _preparer(Float32List source, int de, int a, double cadence) {
     }
     lisse[i] = v / 4;
   }
-  return lisse;
+  return (lisse, ecart);
 }
 
 double _lire(Float64List t, double x) {

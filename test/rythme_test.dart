@@ -76,6 +76,13 @@ void main() {
     expect(r.sortie.nette, isFalse);
   });
 
+  test('une note tenue n’a pas de rythme, même si sa mesure ondule', () {
+    final n = (_cadence * 80).round();
+    final onde = Float32List.fromList([for (var i = 0; i < n; i++) .001 * (1 + sin(i * 2 * pi / 120))]);
+    final r = analyser(_cadence, onde, onde, Float32List(n)..fillRange(0, n, .2))!;
+    expect(r.entree.nette, isFalse);
+  });
+
   Rythme fiche(double bpm, {double fort = .5, double fin = 200}) =>
       Rythme(debutSon: .3, finSon: fin, entree: Pulsation(bpm, fort, .6), sortie: Pulsation(bpm, fort, .6));
 

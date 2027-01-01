@@ -107,7 +107,14 @@ def trouver(texte, attente=20):
 
 
 def toucher(texte):
-    p = trouver(texte)
+    p = trouver(texte, 8)
+    # Plus bas dans la liste, sinon plus haut.
+    for de, a in [(1500, 900)] * 4 + [(900, 1700)] * 6:
+        if p:
+            break
+        shell(f"input swipe 500 {de} 500 {a} 300")
+        time.sleep(1)
+        p = trouver(texte, 0)
     if not p:
         return echec(f"« {texte} » introuvable à l'écran")
     shell(f"input tap {p[0]} {p[1]}")
@@ -250,6 +257,7 @@ print(styles)
 verifier(re.search(r"Style : (?!inconnu)[^(]*\(Daft Punk", styles), "le style d'un artiste est trouvé en ligne")
 verifier("Style : Chanson française (François Valéry" in styles, "François Valéry est rangé en chanson française")
 verifier("Style : Rap (SCH" in styles, "un titre collectif est rangé en rap")
+print(shell("logcat -d -s flutter | grep 'Recherche :'"))
 shell("cmd connectivity airplane-mode enable")
 tache = re.search(rf"taskId=(\d+)[^\n]*{re.escape(PAQUET)}", shell("am stack list"))
 verifier(tache, "tâche de l'appli trouvée")
@@ -490,15 +498,22 @@ capture("18-apres-transition")
 adb("logcat", "-c")
 toucher("Lire")
 debut = time.time()
+time.sleep(4)
 mini = trouver("Morceau suivant")
+shell("cmd media_session dispatch pause")
 shell(f"input tap 300 {mini[1]}")
-time.sleep(2)
+time.sleep(3)
 avance = trouver("Avancer de 10 secondes")
-# La musique de Cadence 100 finit à 48 s : on vise 41 s.
-time.sleep(max(0, 21 - (time.time() - debut)))
-n = 2 if time.time() - debut < 23 else 1
-for _ in range(n):
+ici = next((m for n in ecran() if (m := re.match(r"0:(\d\d) / 0:50", n.get("content-desc") or n.get("text") or ""))), None)
+verifier(ici, "position lisible en pause")
+# La musique de Cadence 100 finit à 48 s : on vise entre 36 et 43 s.
+p = int(ici[1]) if ici else 10
+while avance and p < 34:
     shell(f"input tap {avance[0]} {avance[1]}")
+    p += 10
+    time.sleep(1)
+print("Reprise vers", p, "s")
+shell("cmd media_session dispatch play")
 time.sleep(12)
 trace = journal("Transition :")
 print(trace)
@@ -511,15 +526,24 @@ time.sleep(1)
 toucher("Ajouter des titres")
 shell("input tap 500 400")
 shell("input text Ecume")
-time.sleep(1)
-shell("input keyevent BACK")
-time.sleep(1)
+time.sleep(2)
 toucher("Les Embruns")
 capture("19-ajout-au-style")
 toucher("Ajouter")
 time.sleep(1)
 verifier(trouver("Options pour Écume", 5), "un titre ajouté à la main dans une playlist de style")
 capture("20-style-complete")
+print(shell("logcat -d | grep -E 'Skipped [0-9]{3,}|ANR in|Davey' | tail -8"))
+
+# Un morceau qu'aucune base ne connaît : son nom suffit.
+shell("input keyevent BACK")
+time.sleep(1)
+toucher("Bibliothèque")
+toucher("Options pour Descarga")
+toucher("Modifier les infos")
+toucher("Chercher en ligne")
+verifier(trouver("Artiste : Daniel Diaz y Jafet Murguia", 30), "titre et artiste proposés d'après le nom du fichier")
+capture("21-nom-du-fichier")
 
 if PAQUET in shell("logcat -d -b crash"):
     echec("Plantage pendant l'essai")

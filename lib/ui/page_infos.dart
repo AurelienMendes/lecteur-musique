@@ -76,7 +76,12 @@ class _PageInfosState extends State<PageInfos> {
         }
       });
     } on HorsLigne {
-      if (mounted) setState(() => _message = 'Pas de réponse du serveur. Vérifiez la connexion.');
+      if (mounted) {
+        setState(() {
+          _message = 'Pas de réponse du serveur. Vérifiez la connexion.';
+          _lectures = lecturesDuNom(_titre.text);
+        });
+      }
     } finally {
       if (mounted) setState(() => _cherche = false);
     }
