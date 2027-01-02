@@ -113,10 +113,10 @@ class _EnLigne extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Services(:reglages, :infos, :bibliotheque, :carnet) = Services.de(context);
+    final Services(:reglages, :infos, :bibliotheque, :carnet, :lecteur) = Services.de(context);
     final theme = Theme.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([reglages, infos, bibliotheque]),
+      listenable: Listenable.merge([reglages, infos, bibliotheque, lecteur.tempsAMesurer]),
       builder: (context, _) {
         if (reglages.enLigne == null) {
           return ColoredBox(
@@ -153,6 +153,13 @@ class _EnLigne extends StatelessWidget {
         }
         if (infos.restants == 0) {
           final n = morceauxAVerifier(bibliotheque, carnet).length;
+          final tempos = lecteur.tempsAMesurer.value;
+          if (n == 0 && tempos > 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text('Mesure du tempo : encore ${compter(tempos, 'titre')}', style: theme.textTheme.bodyMedium),
+            );
+          }
           if (n == 0) return const SizedBox.shrink();
           return ListTile(
             leading: const Icon(Icons.rule),

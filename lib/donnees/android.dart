@@ -51,6 +51,16 @@ class Android {
   Future<Map<String, Object?>?> rythme(int id, {required bool urgent}) =>
       _canal.invokeMapMethod<String, Object?>('rythme', {'id': id, 'urgent': urgent});
 
+  /// Avancement des mesures, pour qu'Android laisse l'appli travailler en arrière-plan ;
+  /// [total] à 0 : fini.
+  Future<void> mesure(int faits, int total) =>
+      _canal.invokeMethod<void>('mesure', {'faits': faits, 'total': total});
+
+  /// Appelle [suite] quand un fichier audio arrive sur le téléphone ou en part.
+  void surChangement(Future<void> Function() suite) => _canal.setMethodCallHandler((appel) async {
+        if (appel.method == 'change') await suite();
+      });
+
   Future<void> widget({String? titre, String? artiste, required bool joue, Uint8List? pochette}) =>
       _canal.invokeMethod<void>('widget', {
         'titre': titre,

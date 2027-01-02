@@ -154,7 +154,7 @@ class PageSon extends StatelessWidget {
                   return Text(
                     [
                       ?lecteur.prochainPassage.value,
-                      if (n > 0 && r.transition == Transition.tempo) 'Tempo à mesurer : ${compter(n, 'titre')}',
+                      if (n > 0) 'Tempo à mesurer : ${compter(n, 'titre')}',
                     ].join('\n'),
                     style: Theme.of(context).textTheme.bodyMedium,
                   );

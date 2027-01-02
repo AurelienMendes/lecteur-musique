@@ -264,6 +264,7 @@ verifier(re.search(r"Style : (?!inconnu)[^(]*\(Daft Punk", styles), "le style d'
 verifier("Style : Chanson française (François Valéry" in styles, "François Valéry est rangé en chanson française")
 verifier("Style : Rap (SCH" in styles, "un titre collectif est rangé en rap")
 print(shell("logcat -d -s flutter | grep 'Recherche :'"))
+verifier("Rythme :" in shell("logcat -d -s flutter"), "tempo mesuré dès l'ouverture, sans passer par les réglages")
 shell("cmd connectivity airplane-mode enable")
 tache = re.search(rf"taskId=(\d+)[^\n]*{re.escape(PAQUET)}", shell("am stack list"))
 verifier(tache, "tâche de l'appli trouvée")
@@ -638,6 +639,81 @@ toucher("Modifier les infos")
 toucher("Chercher en ligne")
 verifier(trouver("Artiste : Daniel Diaz y Jafet Murguia", 30), "titre et artiste proposés d'après le nom du fichier")
 capture("21-nom-du-fichier")
+
+# Transition au tempo dans une playlist créée à la main.
+shell("input keyevent BACK")
+time.sleep(1)
+toucher("Playlists")
+toucher("Route")
+toucher("Ajouter des titres")
+shell("input tap 500 400")
+shell("input text Cadence")
+time.sleep(2)
+toucher("Cadence 100")
+toucher("Cadence 106")
+toucher("Ajouter")
+adb("logcat", "-c")
+toucher("Cadence 100")
+time.sleep(6)
+capture("22-playlist-perso")
+print(journal("Transition :"))
+verifier(re.search("au tempo, .*8 mesures", journal("Transition :")), "transition au tempo dans une playlist créée à la main")
+
+# Mesure du tempo téléphone verrouillé et en veille profonde, sans musique.
+shell(f"am force-stop {PAQUET}")
+NOMBRE = 15
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "3", "-i", "cadence106.mp3", "-c", "copy", "long.mp3"], check=True)
+for i in range(NOMBRE):
+    adb("push", "long.mp3", f"/sdcard/Download/serie{i:02}.mp3")
+shell("content call --uri content://media --method scan_volume --arg external_primary")
+time.sleep(5)
+adb("logcat", "-c")
+shell(f"am start -W -n {PAQUET}/.MainActivity")
+time.sleep(3)
+capture("23-mesure-en-cours")
+shell("input keyevent SLEEP")
+shell("dumpsys battery unplug")
+shell("dumpsys deviceidle force-idle")
+time.sleep(5)
+
+
+def mesures():
+    return journal("Rythme :").count("Cadence 106")
+
+
+avant = mesures()
+service = shell(f"dumpsys activity services {PAQUET}")
+print("Mesurés au verrouillage :", avant, "| veille :", shell("dumpsys deviceidle get deep").strip(),
+      "|", re.findall(r"isForeground=\w+", service))
+verifier("MesureService" in service and "isForeground=true" in service, "service de mesure actif")
+verifier(avant < NOMBRE, "il reste des morceaux à mesurer au moment du verrouillage")
+for _ in range(60):
+    if mesures() >= NOMBRE:
+        break
+    time.sleep(5)
+verifier("Asleep" in shell("dumpsys power | grep mWakefulness=") or "Dozing" in shell("dumpsys power | grep mWakefulness="),
+         "le téléphone est resté en veille")
+verifier(mesures() >= NOMBRE, f"tous les tempos mesurés téléphone verrouillé ({mesures()} sur {NOMBRE})")
+time.sleep(3)
+verifier("MesureService" not in shell(f"dumpsys activity services {PAQUET}"), "le service s'arrête une fois fini")
+shell("dumpsys deviceidle unforce")
+shell("dumpsys battery reset")
+shell("input keyevent WAKEUP")
+shell("wm dismiss-keyguard")
+time.sleep(3)
+
+# Un morceau arrive pendant que l'appli est ouverte.
+adb("logcat", "-c")
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "cadence100.mp3", "-c", "copy", "-metadata", "title=Arrivage",
+                "arrivage.mp3"], check=True)
+adb("push", "arrivage.mp3", "/sdcard/Download/arrivage.mp3")
+shell("content call --uri content://media --method scan_volume --arg external_primary")
+for _ in range(20):
+    if "Arrivage" in journal("Rythme :"):
+        break
+    time.sleep(2)
+verifier("Arrivage" in journal("Rythme :"), "un morceau ajouté est vu et mesuré sans rouvrir l'appli")
+capture("24-arrivage")
 
 if PAQUET in shell("logcat -d -b crash"):
     echec("Plantage pendant l'essai")

@@ -2,6 +2,13 @@
 
 Le numéro se lit `refonte.nouveauté.correction`. La 1.0.0 sera la première version du Play Store.
 
+## 0.10.0
+
+- Le tempo des morceaux se mesure dès l'ouverture de l'appli, quel que soit le réglage de transition.
+- La mesure continue dans une autre appli et téléphone verrouillé.
+- Un morceau ajouté pendant que l'appli tourne apparaît et se mesure tout seul.
+- La bibliothèque montre l'avancement.
+
 ## 0.9.0
 
 - Transition « Au tempo », façon DJ : les basses passent d'un morceau à l'autre au milieu du passage,

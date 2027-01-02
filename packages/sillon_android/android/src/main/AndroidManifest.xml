@@ -1,7 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Définir un morceau comme sonnerie (accord demandé à ce moment-là). -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <!-- Mesurer le tempo des morceaux même téléphone verrouillé. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING"/>
     <application>
+        <service
+            android:name=".MesureService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing"/>
         <receiver
             android:name=".WidgetLecture"
             android:exported="false"

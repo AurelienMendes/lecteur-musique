@@ -146,6 +146,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
   /// Lit la bibliothèque et reprend la dernière file. Appelé au démarrage, même sans
   /// écran : un bouton de casque ou le widget peut avoir réveillé l'appli.
   Future<void> preparer() => _preparation ??= () async {
+        _bibliotheque.android.surChangement(_bibliotheque.actualiser);
         await _bibliotheque.actualiser();
         if (_bibliotheque.etat == EtatBibliotheque.prete) await restaurer();
         _mesurerDAvance();
@@ -161,7 +162,6 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
       if (_audio.speed != _reglages.vitesse) _audio.setSpeed(_reglages.vitesse);
     }
     _appliquerEffets();
-    _mesurerDAvance();
   }
 
   ValueNotifier<int> get tempsAMesurer => _rythmes.restants;
@@ -187,7 +187,7 @@ class Lecteur extends BaseAudioHandler with SeekHandler {
 
   void _mesurerDAvance() {
     final tous = _bibliotheque.morceaux;
-    if (_reglages.transition != Transition.tempo || tous.isEmpty || identical(tous, _mesures)) return;
+    if (tous.isEmpty || identical(tous, _mesures)) return;
     _mesures = tous;
     unawaited(_rythmes.prendreDeLAvance(tous));
   }

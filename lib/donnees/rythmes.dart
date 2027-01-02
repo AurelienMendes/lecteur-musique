@@ -49,17 +49,34 @@ class Rythmes {
     _aMesurer = morceaux;
     if (_avance) return;
     _avance = true;
+    var service = false, mesures = 0;
     try {
       final faits = await _carnet.rythmesMesures(_version);
       while (true) {
         final reste = _aMesurer.where((m) => !faits.contains(m.cle)).toList();
         restants.value = reste.length;
         if (reste.isEmpty) return;
+        // Un ou deux nouveaux morceaux : c'est fait avant qu'Android ne fige l'appli.
+        if (service || reste.length > 2) {
+          service = true;
+          await _signaler(mesures, mesures + reste.length);
+        }
         await _lancer(reste.first, urgent: false);
         faits.add(reste.first.cle);
+        mesures++;
       }
     } finally {
       _avance = false;
+      if (service) await _signaler(0, 0);
+    }
+  }
+
+  Future<void> _signaler(int faits, int total) async {
+    try {
+      await _android.mesure(faits, total);
+    } on Exception catch (e) {
+      // Sans service, les mesures avancent quand même tant que l'appli est active.
+      debugPrint('Mesure en arrière-plan impossible : $e');
     }
   }
 

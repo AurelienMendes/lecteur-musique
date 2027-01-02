@@ -6,11 +6,13 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -41,8 +43,18 @@ class SillonPlugin :
     private val executeur = Executors.newFixedThreadPool(3)
 
     // À part et un à la fois : décoder un morceau ne doit pas retarder les pochettes.
-    private val analyste = Executors.newSingleThreadExecutor { Thread(it).apply { priority = Thread.MIN_PRIORITY } }
+    private val analyste = Executors.newSingleThreadExecutor { Thread(it).apply { priority = Thread.NORM_PRIORITY - 1 } }
     private val presse = Executors.newSingleThreadExecutor()
+
+    // Un morceau ajouté ou supprimé pendant que l'appli tourne. Une copie fait beaucoup de
+    // bruit : on attend que ça se calme.
+    private val annonce = Runnable { canal.invokeMethod("change", null) }
+    private val guetteur = object : ContentObserver(principal) {
+        override fun onChange(deSoi: Boolean) {
+            principal.removeCallbacks(annonce)
+            principal.postDelayed(annonce, 3000)
+        }
+    }
 
     private var liaison: ActivityPluginBinding? = null
     private val ecran: Activity? get() = liaison?.activity
@@ -56,9 +68,17 @@ class SillonPlugin :
         mediatheque = Mediatheque(contexte)
         canal = MethodChannel(binding.binaryMessenger, "sillon/android")
         canal.setMethodCallHandler(this)
+        contexte.contentResolver.registerContentObserver(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            true,
+            guetteur,
+        )
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        contexte.contentResolver.unregisterContentObserver(guetteur)
+        principal.removeCallbacks(annonce)
+        MesureService.arreter()
         canal.setMethodCallHandler(null)
         executeur.shutdown()
         analyste.shutdownNow()
@@ -112,6 +132,11 @@ class SillonPlugin :
                 resultat.success(null)
             }
             "rythme" -> enFond(resultat, if (appel.argument<Boolean>("urgent") == true) presse else analyste) { Rythme.lire(contexte, mediatheque.adresse(id(appel))) }
+            "mesure" -> {
+                val total = appel.argument<Int>("total")!!
+                if (total == 0) MesureService.arreter() else MesureService.avancer(contexte, appel.argument<Int>("faits")!!, total)
+                resultat.success(null)
+            }
             "widget" -> enFond(resultat) {
                 WidgetLecture.actualiser(
                     contexte,
